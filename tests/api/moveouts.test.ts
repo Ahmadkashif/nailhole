@@ -1,5 +1,5 @@
-import { PDFDocument } from "pdf-lib";
-import { expect, test } from "vitest";
+import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
+import { expect, test, vi } from "vitest";
 import { product } from "@config";
 import { states } from "@/engine/data/states";
 import type { StateId } from "@/engine/types";
@@ -100,4 +100,19 @@ test("the sample fills every state of the job", async () => {
   expect(all.find((w) => w.moveout.state === "MT").statement.daysLeft).toBe(6);
   for (const m of moveouts) expect((await b.get(`/api/moveouts/${m.id}/statement`)).status).toBe(200);
   expect(today()).toMatch(/^\d{4}-\d\d-\d\d$/);
+});
+
+test("small photos are in the statement too", async () => {
+  // Node keeps small files side by side in one block of memory, and the PDF library reads a JPEG from the start of its block.
+  // It then finds no photo there, or the size of another photo. So each one must be given a block of its own.
+  const small = Buffer.from("/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAoADwDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AIwAAAAAAAAAAAAAAAAAAAAAAAH/2Q==", "base64");
+  const p = await signUp(), m = await addMoveout(p), s = await addSpot(p, m, false);
+  for (const side of ["before", "after"]) { const f = upload(`${side}.jpg`, small); f.set("side", side); await p.ok("POST", `/api/spots/${s}/photo`, f); }
+  await addCharge(p, m, { spotId: s });
+  const embed = vi.spyOn(PDFDocument.prototype, "embedJpg");
+  const pdf = await PDFDocument.load(await (await p.get(`/api/moveouts/${m}/statement`)).arrayBuffer());
+  const blocks = embed.mock.calls.map(([x]) => (x as Uint8Array).buffer.byteLength); embed.mockRestore();
+  expect(blocks).toEqual([small.length, small.length]);
+  const pictures = pdf.context.enumerateIndirectObjects().map(([, o]) => o).filter((o) => o instanceof PDFRawStream && o.dict.get(PDFName.of("Subtype")) === PDFName.of("Image")) as PDFRawStream[];
+  expect(pictures.map((x) => Buffer.from(x.contents).equals(small))).toEqual([true, true]);
 });

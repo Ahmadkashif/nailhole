@@ -1,6 +1,6 @@
 # Status of Nailhole, 2026-12-31
 
-118 unit and API tests and 16 browser tests pass. The browser tests walk the full journey at laptop and phone size (360 pixels) on a production build. All of it also ran from a clean copy, where a backup was restored and the Docker image was built, started and asked for a sample. After that we changed how the font loads, fixed the move-out page, which was too wide on a phone, and made the width test stricter. The unit, API and browser tests ran again after those changes. The clean copy and Docker were not repeated.
+123 unit and API tests and 16 browser tests pass. The browser tests walk the full journey at laptop and phone size (360 pixels) on a production build. All of it also ran from a clean copy, where a backup was restored and the Docker image was built, started and asked for a sample. After that we changed how the font loads, fixed the move-out page, which was too wide on a phone, and made the width test stricter. The unit, API and browser tests ran again after those changes. The clean copy and Docker were not repeated.
 
 | # | Criterion | State | Proof |
 |---|---|---|---|

@@ -52,7 +52,7 @@ export async function statementPdf(ws: { id: string }, s: Omit<Sent, "on" | "how
     const v = money(l.cents); page.drawText(v, { x: W - M - bold.widthOfTextAtSize(v, 11), y: top - 11, size: 11, font: bold, color: ink });
     text(c.what, { gap: 1 }); text(`Work cost ${money(c.costCents)}. ${l.how}.${c.receipts ? " Receipt or quote on file." : ""}`, { size: 9.5, c: soft });
     const wide = (W - 2 * M - 12) / 2, pics: ([string, PDFImage] | null)[] = [];
-    for (const [name, id] of [["Move-in", p?.before], ["Move-out", p?.after]] as const) { if (!id) { pics.push(null); continue; } try { const f = photo(ws, id); pics.push([name, f.type === "image/png" ? await pdf.embedPng(f.data) : await pdf.embedJpg(f.data)]); } catch { pics.push(null); } }
+    for (const [name, id] of [["Move-in", p?.before], ["Move-out", p?.after]] as const) { if (!id) { pics.push(null); continue; } try { const f = photo(ws, id), own = new Uint8Array(f.data); /* a copy: Node keeps small files in shared memory, and embedJpg reads that from its start */ pics.push([name, f.type === "image/png" ? await pdf.embedPng(own) : await pdf.embedJpg(own)]); } catch { pics.push(null); } }
     if (pics.some(Boolean)) {
       const sized = pics.map((q) => { if (!q) return null; const k = Math.min(wide / q[1].width, 170 / q[1].height); return { name: q[0], im: q[1], w: q[1].width * k, h: q[1].height * k }; }), h = Math.max(...sized.map((q) => q?.h ?? 0));
       room(h + 24);
