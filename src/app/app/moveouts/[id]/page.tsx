@@ -5,7 +5,8 @@ import { Sum } from "@/client/slip";
 import { SpotForm } from "@/client/spot-forms";
 import { SendForm } from "@/client/statement-forms";
 import { states } from "@/engine/data/states";
-import { marksOf, today } from "@/product/moveouts";
+import { askOwner, canDelete } from "@/product/finished";
+import { mark, marksOf, today } from "@/product/moveouts";
 import { pageRow } from "@/product/page";
 import { cannotShow, unshown } from "@/product/pictures";
 import { type Answers, HOW, KIND } from "@/product/types";
@@ -38,7 +39,7 @@ export default async function Page({ params }: PageProps<"/app/moveouts/[id]">) 
                 {!locked && mine.map((p) => <p key={p.say} className={p.stops ? "stop" : "hint"}>{p.say}</p>)}
                 {lost.filter((x) => x.charge === l.charge.id).map((x) => <p key={x.side} className="hint">{x.side === "move-in" ? "Move-in" : "Move-out"} photo: {cannotShow(x.file)}. <a href={`/app/moveouts/${id}/spots/${x.spot}`}>Add it again</a>.</p>)}
                 {a && <p className={a.say === "dispute" ? "said no" : "said"}><b>{a.say === "dispute" ? "The tenant disagrees:" : "The tenant agrees."}</b> {a.note}</p>}
-                {!locked && c && <div className="acts">{c.approved_at ? <><span className="ok">Approved by {c.approved_by}</span> <Do path={`/api/charges/${c.id}`} method="PUT" body={{ approved: false }}>Take back</Do></> : !mine.some((p) => p.stops) && <span className="yes"><Do path={`/api/charges/${c.id}`} method="PUT" body={{ approved: true }}>Approve</Do></span>} <Do path={`/api/charges/${c.id}`} method="DELETE" confirm="Delete this charge?">Delete</Do><details open={mine.some((p) => p.stops) || undefined}><summary>{mine.some((p) => p.stops) ? "Settle this" : "Change"}</summary><ChargeForm moveout={id} state={m.state} old={c} spots={pick} /></details></div>}
+                {!locked && c && <div className="acts">{c.approved_at ? <><span className="ok">Approved by {c.approved_by}</span> <Do path={`/api/charges/${c.id}`} method="PUT" body={{ approved: false }}>Take back</Do></> : !mine.some((p) => p.stops) && <span className="yes"><Do path={`/api/charges/${c.id}`} method="PUT" body={{ approved: true }}>Approve</Do></span>} {canDelete(ws, mark(m, c.created_at)) ? <Do path={`/api/charges/${c.id}`} method="DELETE" confirm="Delete this charge?">Delete</Do> : <span className="quiet">This was sent once. {askOwner(ws)}</span>}<details open={mine.some((p) => p.stops) || undefined}><summary>{mine.some((p) => p.stops) ? "Settle this" : "Change"}</summary><ChargeForm moveout={id} state={m.state} old={c} spots={pick} /></details></div>}
               </li>; })}</ul>
             {!locked && <details className="adder"><summary>Add rent, cleaning, a bill or other damage</summary><ChargeForm moveout={id} state={m.state} start="rent" spots={pick} /></details>}
           </section>

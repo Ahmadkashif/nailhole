@@ -1,6 +1,6 @@
 # Status of Nailhole, 2026-12-31
 
-128 unit and API tests and 18 browser tests pass. The browser tests walk the full journey at laptop and phone size (360 pixels) on a production build. All of it also ran from a clean copy, where a backup was restored and the Docker image was built, started and asked for a sample. After that we changed how the font loads, fixed the move-out page, which was too wide on a phone, and made the width test stricter. The unit, API and browser tests ran again after those changes. The clean copy and Docker were not repeated.
+130 unit and API tests and 20 browser tests pass. The browser tests walk the full journey at laptop and phone size (360 pixels) on a production build. All of it also ran from a clean copy, where a backup was restored and the Docker image was built, started and asked for a sample. After that we changed how the font loads, fixed the move-out page, which was too wide on a phone, and made the width test stricter. The unit, API and browser tests ran again after those changes. The clean copy and Docker were not repeated.
 
 | # | Criterion | State | Proof |
 |---|---|---|---|
@@ -12,6 +12,7 @@
 | 6 | Replacements charged for the use that was left | passed | `statement.test.ts`. `journey.spec.ts`, "a charge follows each kind" |
 | 7 | PDF with photos, sums and the rule | passed | `moveouts.test.ts` |
 | 8 | A sent statement is locked, reopening is recorded | passed | `moveouts.test.ts`, `journey.spec.ts` |
+| 8b | After a statement was sent once, only an owner can delete the move-out, its spots and its charges | passed | `moveouts.test.ts`, "who can delete what". `journey.spec.ts`, "a member can correct" |
 | 9 | Tenant's link limited to the sent statement | passed | `share.test.ts`, `moveouts.test.ts`, `journey.spec.ts` |
 | 10 | Workspaces are kept apart | passed | `isolation.test.ts`, every address with an id and every method |
 | 11 | Plan limits, no pretend payments | passed | `plans.test.ts` |
@@ -35,6 +36,7 @@ Lighthouse on the production build, on this computer. Home and pricing: performa
 - Several other states' sites refused automated requests or didn't answer, so we left those states out.
 - About half of clean photo pairs get a false mark. A person decides about each one.
 - A saved photo that is gone or damaged is named in the statement, and the page warns before it is sent. The check finds a missing file, a shortened one, and one that is no longer a picture. It can't see small damage inside a photo.
+- When a statement was sent and reopened before this rule was added, the history shows which move-out it was. If all its charges are gone and two move-outs have the same home name, we can't tell, so that one isn't protected.
 - HEIC photos work only where the browser can open them, which today means Safari.
 - State laws change. Each rule shows the day we read it. Read them again at least once a year.
 - Market figures come mostly from search summaries, and `docs/MARKET.md` says which.

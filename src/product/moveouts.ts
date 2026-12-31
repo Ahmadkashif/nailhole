@@ -6,9 +6,10 @@ import { Oops } from "../server/errors.ts";
 import { deleteFile, readFile, saveFile } from "../server/files.ts";
 import { assertRoom } from "../server/plans.ts";
 import type { Scoped } from "../server/scoped.ts";
+import { assertCanDelete, type Finished } from "./finished.ts";
 import type { ChargeRow, How, Mark, MoveoutRow, NewCharge, NewMoveout, Sent, SpotRow } from "./types.ts";
 
-export type Place = { id: string; name: string; userId: string | null; userName: string; data: Scoped; record: (action: string, subject?: string | null, before?: unknown, after?: unknown) => void };
+export type Place = { id: string; name: string; userId: string | null; userName: string; role: "owner" | "member"; data: Scoped; record: (action: string, subject?: string | null, before?: unknown, after?: unknown) => void };
 /** Today on the US east coast, so a countdown is never a day too generous. */
 export const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
 
@@ -28,6 +29,11 @@ function open(ws: Place, id: string): MoveoutRow {
   if (m.sent_on) throw new Oops(409, "This statement has gone out, so it is locked. Reopen it to make a correction.", "sent");
   return m;
 }
+
+/** Whether this was in a statement that went out. While it is out nothing can be added, so anything older than the last sending was in it. */
+export const wasSent = (m: MoveoutRow, made = m.created_at) => !!m.last_sent_at && made <= m.last_sent_at;
+/** The mark that says who can delete it: see finished.ts. */
+export const mark = (m: MoveoutRow, made?: string): Finished => ({ finished_at: wasSent(m, made) ? m.last_sent_at : null });
 
 export type Whole = { moveout: MoveoutRow; spots: SpotRow[]; charges: ChargeRow[]; statement: Statement };
 export function whole(ws: Pick<Place, "data">, id: string): Whole {
@@ -53,6 +59,7 @@ const drop = (ws: Place, id: string | null) => { if (id) try { deleteFile(ws.id,
 export function removeMoveout(ws: Place, id: string) {
   const { moveout, spots, charges } = whole(ws, id);
   if (moveout.sent_on) throw new Oops(409, "This statement has gone out, so the move-out can't be deleted. Reopen it first.", "sent");
+  assertCanDelete(ws, mark(moveout), "The statement for this move-out was sent once.");
   ws.data.remove("moveout", id);
   for (const f of [...spots.flatMap((s) => [s.before_file, s.after_file]), ...charges.map((c) => c.receipt_file)]) drop(ws, f);
   ws.record("moveout.deleted", moveout.home);
@@ -87,6 +94,7 @@ export function changeSpot(ws: Place, id: string, change: { room?: string; name?
 }
 export function removeSpot(ws: Place, id: string) {
   const { s, m } = spotOf(ws, id);
+  assertCanDelete(ws, mark(m, s.created_at), "This spot was there when the statement was sent.");
   unapprove(ws, m.id, id);
   ws.data.remove("spot", id); drop(ws, s.before_file); drop(ws, s.after_file);
   ws.record("spot.deleted", `${m.home}: ${s.room}, ${s.name}`);
@@ -125,7 +133,7 @@ export function approve(ws: Place, id: string, yes: boolean): ChargeRow {
   ws.record(yes ? "charge.approved" : "charge.unapproved", `${m.home}: ${c.what}`);
   return next;
 }
-export function removeCharge(ws: Place, id: string) { const { c, m } = chargeRow(ws, id); ws.data.remove("charge", id); drop(ws, c.receipt_file); ws.record("charge.deleted", `${m.home}: ${c.what}`, { what: c.what, cost: c.cost_cents }); }
+export function removeCharge(ws: Place, id: string) { const { c, m } = chargeRow(ws, id); assertCanDelete(ws, mark(m, c.created_at), "This charge was in a statement that was sent."); ws.data.remove("charge", id); drop(ws, c.receipt_file); ws.record("charge.deleted", `${m.home}: ${c.what}`, { what: c.what, cost: c.cost_cents }); }
 export async function setReceipt(ws: Place, id: string, file: File | { name: string; bytes: Uint8Array }): Promise<ChargeRow> {
   chargeRow(ws, id);
   const saved = await saveFile(ws.id, ws.userId, file, ["application/pdf", ...PHOTOS]), { c, m } = chargeRow(ws, id), next = ws.data.update<ChargeRow>("charge", id, { receipt_file: saved.id });
