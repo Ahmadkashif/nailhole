@@ -213,6 +213,35 @@ test("a charge follows each kind and each choice", async ({ page }) => {
   await expect(page.locator(".charges > li")).toContainText("30 of 60 months of use were left");
 });
 
+test("a member can correct a reopened statement, and only an owner can delete it", async ({ page, browser }) => {
+  await signUp(page); await addHome(page);
+  await page.getByRole("button", { name: "Add this move-out" }).click();
+  await expect(page.getByRole("heading", { name: "5 Example Pine Road" })).toBeVisible();
+  const id = page.url().split("/").at(-1)!, headers = { origin: new URL(page.url()).origin }, guest = newEmail("guest");
+  const post = async (url: string, data: object, method = "post") => { const r = await page.request.fetch(url, { method, headers, data }); expect([url, r.status()]).toEqual([url, 200]); return r.json(); };
+  const { spot } = await post(`/api/moveouts/${id}/spots`, { room: "Living room", name: "Wall by the lamp" });
+  const { charge } = await post(`/api/moveouts/${id}/charges`, { kind: "cleaning", room: "Living room", what: "Cleaning the wall", costCents: 4000, spotId: spot.id });
+  await post(`/api/charges/${charge.id}`, { approved: true }, "put");
+  await post(`/api/moveouts/${id}/send`, { on: day(-1), how: "first" });
+  await page.goto("/app/settings"); await page.getByLabel("Email of the person to invite").fill(guest);
+  await page.getByRole("button", { name: "Invite", exact: true }).click(); await expect(page.getByText(guest)).toBeVisible();
+
+  const other = await browser.newContext(), theirs = await other.newPage();
+  await theirs.goto(linkIn(lastMail(guest))); await theirs.getByLabel("Your name").fill("Guest"); await theirs.getByLabel("Password").fill(password);
+  await theirs.getByRole("button", { name: "Create account and join" }).click(); await theirs.waitForURL("**/app");
+  await theirs.goto(`/app/moveouts/${id}`);
+  await theirs.getByRole("button", { name: "Reopen to correct" }).click(); await theirs.getByRole("button", { name: /^Yes/ }).click();
+  await expect(theirs.getByText("This was sent once. Only an owner can delete it. Ask Owner.")).toBeVisible();
+  await expect(theirs.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0); await checkPage(theirs);
+  await theirs.goto(`/app/moveouts/${id}/spots/${spot.id}`); await expect(theirs.getByText("Only an owner can delete it. Ask Owner.")).toBeVisible(); await checkPage(theirs);
+  await theirs.goto(`/app/moveouts/${id}/edit`); await expect(theirs.getByText("Its statement was sent once. Only an owner can delete it. Ask Owner.")).toBeVisible();
+  await expect(theirs.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0); await checkPage(theirs); await other.close();
+
+  await page.goto(`/app/moveouts/${id}/edit`); await expect(page.getByText("these are your proof of what was in it")).toBeVisible(); await checkPage(page);
+  await page.getByRole("button", { name: "Delete", exact: true }).click(); await page.getByRole("button", { name: /^Yes/ }).click();
+  await expect(page.getByRole("heading", { name: "Add your first move-out" })).toBeVisible();
+});
+
 test("invite, reset, export and delete", async ({ page, browser }) => {
   const errors = errorsOn(page), email = await signUp(page), guest = newEmail("guest");
   await openMenu(page); await page.getByRole("link", { name: "Workspace" }).click();

@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { expect, test, vi } from "vitest";
@@ -103,6 +103,44 @@ test("a sent move-out can't be deleted, by an owner or a member, and nothing of 
   expect(count()).toEqual(before);
   expect(await pages(o, m)).toBeGreaterThan(0);
   expect((await new Browser().get(`/api/shared/${token}/statement`)).status).toBe(200);
+});
+
+test("who can delete what: never sent, sent, and reopened", async () => {
+  const try3 = async (p: Person, i: { m: string; s: string; c: string }) => { const out: number[] = []; for (const url of [`charges/${i.c}`, `spots/${i.s}`, `moveouts/${i.m}`]) out.push((await p.call("DELETE", `/api/${url}`)).status); return out; };
+  const never = async (p: Person) => { const m = await addMoveout(p), s = await addSpot(p, m); return { m, s, c: await addCharge(p, m, { spotId: s }) }; };
+  const o = await signUp(), member = await join(o);
+  expect(await try3(member, await never(o))).toEqual([200, 200, 200]);
+  expect(await try3(o, await never(o))).toEqual([200, 200, 200]);
+  const i = await sent(o);
+  expect(await try3(member, i)).toEqual([409, 409, 409]);
+  expect(await try3(o, i)).toEqual([409, 409, 409]);
+  await member.ok("DELETE", `/api/moveouts/${i.m}/send`);
+  expect(await try3(member, i)).toEqual([403, 403, 403]);
+  expect((await (await member.call("DELETE", `/api/charges/${i.c}`)).json()).error).toBe(`This charge was in a statement that was sent. Only an owner can delete it. Ask ${o.email.split("@")[0]}.`);
+  // Corrections still work, and what a member adds after the reopening is theirs to delete.
+  await new Promise((r) => setTimeout(r, 5));
+  await member.ok("PATCH", `/api/charges/${i.c}`, charge({ spotId: i.s, costCents: 5000 }));
+  const s = await addSpot(member, i.m), c = await addCharge(member, i.m, { spotId: s });
+  expect([(await member.call("DELETE", `/api/charges/${c}`)).status, (await member.call("DELETE", `/api/spots/${s}`)).status]).toEqual([200, 200]);
+  // Sent a second time with a new charge: that one was sent too.
+  const later = await addCharge(member, i.m, { kind: "other" }); await member.ok("PUT", `/api/charges/${i.c}`, { approved: true });
+  expect((await send(member, i.m)).status).toBe(200);
+  await member.ok("DELETE", `/api/moveouts/${i.m}/send`);
+  expect((await member.call("DELETE", `/api/charges/${later}`)).status).toBe(403);
+  expect(await try3(o, i)).toEqual([200, 200, 200]);
+});
+
+test("statements sent or reopened before this rule are protected too", async () => {
+  const o = await signUp(), member = await join(o), now = await sent(o), back = await sent(o, { home: "A" }), bare = await sent(o, { home: "B" }), never = await addMoveout(o, { home: "C" }), twin = await addMoveout(o, { home: "A" });
+  for (const i of [back, bare]) await o.ok("DELETE", `/api/moveouts/${i.m}/send`);
+  await o.ok("DELETE", `/api/charges/${bare.c}`);
+  // The table as it was, then the change to it.
+  db().exec("drop trigger moveout_sent"); db().exec("alter table moveout drop column last_sent_at"); db().exec(readFileSync("migrations/0101_sent_before.sql", "utf8"));
+  const at = (id: string) => (db().prepare("select last_sent_at v from moveout where id = ?").get(id) as { v: string | null }).v;
+  expect([now.m, back.m, bare.m, never, twin].map((m) => !!at(m))).toEqual([true, true, true, false, false]);
+  expect((await member.call("DELETE", `/api/charges/${back.c}`)).status).toBe(403);
+  expect((await member.call("DELETE", `/api/moveouts/${bare.m}`)).status).toBe(403);
+  expect((await member.call("DELETE", `/api/moveouts/${never}`)).status).toBe(200);
 });
 
 test("the sample fills every state of the job", async () => {

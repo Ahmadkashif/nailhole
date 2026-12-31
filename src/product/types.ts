@@ -5,7 +5,7 @@ import type { Statement } from "../engine/statement.ts";
 
 export type MoveoutRow = {
   id: string; home: string; tenant: string; mail_to: string; state: StateId; ended: string; left_on: string; address_on: string | null; asked_on: string | null;
-  deposit_cents: number; paid_on: string | null; rate_percent: number | null; sent_on: string | null; sent_how: How | null; sent: string | null; answers: string | null; answered_at: string | null; created_at: string; updated_at: string;
+  deposit_cents: number; paid_on: string | null; rate_percent: number | null; sent_on: string | null; sent_how: How | null; sent: string | null; /** Stays after a reopening. */ last_sent_at: string | null; answers: string | null; answered_at: string | null; created_at: string; updated_at: string;
 };
 export type Mark = { x: number; y: number; w: number; h: number; said?: "same" | "charged" };
 export type SpotRow = { id: string; moveout_id: string; room: string; name: string; before_file: string | null; after_file: string | null; marks: string | null; fit: string | null; created_at: string };
