@@ -67,7 +67,7 @@ test("extending keeps the address", async () => {
 
 test("a link stops when its record or workspace is deleted", async () => {
   const { p, m, token } = await shared();
-  await p.ok("DELETE", `/api/moveouts/${m}`);
+  await p.ok("DELETE", `/api/moveouts/${m}/send`); await p.ok("DELETE", `/api/moveouts/${m}`);
   expect((await answer(token)).status).toBe(404);
   const other = await shared();
   await other.p.ok("POST", "/api/auth/organization/delete", { organizationId: other.p.ws });

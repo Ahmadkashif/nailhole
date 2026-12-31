@@ -52,6 +52,7 @@ export function changeMoveout(ws: Place, id: string, given: NewMoveout): Moveout
 const drop = (ws: Place, id: string | null) => { if (id) try { deleteFile(ws.id, id); } catch { /* already gone */ } };
 export function removeMoveout(ws: Place, id: string) {
   const { moveout, spots, charges } = whole(ws, id);
+  if (moveout.sent_on) throw new Oops(409, "This statement has gone out, so the move-out can't be deleted. Reopen it first.", "sent");
   ws.data.remove("moveout", id);
   for (const f of [...spots.flatMap((s) => [s.before_file, s.after_file]), ...charges.map((c) => c.receipt_file)]) drop(ws, f);
   ws.record("moveout.deleted", moveout.home);

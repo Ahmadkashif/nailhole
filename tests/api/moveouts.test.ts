@@ -11,8 +11,8 @@ import { HOW, KIND, VERDICT } from "@/product/types";
 import { db } from "@/server/db";
 import { getFile } from "@/server/files";
 import { scoped } from "@/server/scoped";
-import { Browser, pdf, type Person, signUp, upload } from "./helpers";
-import { addCharge, addMoveout, addSpot, charge, jpg, moveout, sent } from "./made";
+import { Browser, join, pdf, type Person, signUp, upload } from "./helpers";
+import { addCharge, addMoveout, addSpot, charge, jpg, moveout, sent, share } from "./made";
 
 const send = (p: Person, m: string, how = "first", on = "2026-12-05") => p.post(`/api/moveouts/${m}/send`, { on, how });
 const pages = async (p: Person, m: string) => { const r = await p.get(`/api/moveouts/${m}/statement`); expect(r.headers.get("content-type")).toBe("application/pdf"); return (await PDFDocument.load(await r.arrayBuffer())).getPageCount(); };
@@ -91,8 +91,18 @@ test("what is refused, in words", async () => {
 
 test("deleting a move-out deletes its photos", async () => {
   const p = await signUp(), { m } = await sent(p);
+  await p.ok("DELETE", `/api/moveouts/${m}/send`);
   await p.ok("DELETE", `/api/moveouts/${m}`);
   for (const t of ["moveout", "spot", "charge", "file"]) expect([t, (db().prepare(`select count(*) n from ${t} where workspace_id = ?`).get(p.ws) as { n: number }).n]).toEqual([t, 0]);
+});
+
+test("a sent move-out can't be deleted, by an owner or a member, and nothing of it is lost", async () => {
+  const o = await signUp(), member = await join(o), { m } = await sent(o), token = await share(o, m), say = async (r: Response) => [r.status, (await r.json()).error];
+  const count = () => ["moveout", "spot", "charge", "file"].map((t) => (db().prepare(`select count(*) n from ${t} where workspace_id = ?`).get(o.ws) as { n: number }).n), before = count();
+  for (const p of [member, o]) expect(await say(await p.call("DELETE", `/api/moveouts/${m}`))).toEqual([409, "This statement has gone out, so the move-out can't be deleted. Reopen it first."]);
+  expect(count()).toEqual(before);
+  expect(await pages(o, m)).toBeGreaterThan(0);
+  expect((await new Browser().get(`/api/shared/${token}/statement`)).status).toBe(200);
 });
 
 test("the sample fills every state of the job", async () => {
