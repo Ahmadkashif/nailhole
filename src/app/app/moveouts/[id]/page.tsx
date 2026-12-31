@@ -7,6 +7,7 @@ import { SendForm } from "@/client/statement-forms";
 import { states } from "@/engine/data/states";
 import { marksOf, today } from "@/product/moveouts";
 import { pageRow } from "@/product/page";
+import { cannotShow, unshown } from "@/product/pictures";
 import { type Answers, HOW, KIND } from "@/product/types";
 import { cite, daysLeft, money, niceDate } from "@/product/words";
 import { getShare } from "@/server/share";
@@ -15,6 +16,7 @@ export default async function Page({ params }: PageProps<"/app/moveouts/[id]">) 
   const { id } = await params, { ws, w } = await pageRow(id), { moveout: m, spots, charges, statement: s } = w, r = states[m.state], locked = !!m.sent_on, answers = JSON.parse(m.answers ?? "{}") as Answers;
   const pick = spots.map((x) => ({ id: x.id, name: `${x.room}: ${x.name}` }));
   const general = s.problems.filter((p) => !p.charge), stops = s.problems.filter((p) => p.stops).length;
+  const lost = locked ? [] : await unshown(ws, w), files = new Set(lost.map((x) => `${x.spot} ${x.side}`)).size;
   return (
     <>
       <p className="crumb"><a href="/app">Move-outs</a></p>
@@ -34,6 +36,7 @@ export default async function Page({ params }: PageProps<"/app/moveouts/[id]">) 
               return <li key={l.charge.id} id={`charge-${l.charge.id}`} data-ok={ok || undefined}>
                 <p className="amount">{money(l.cents)}</p><h3>{l.charge.what}</h3><p>{KIND[l.charge.kind]}{l.charge.where && `, ${l.charge.where}`}. {l.how}.{c?.receipt_file && <> <a href={`/api/photos/${c.receipt_file}`} target="_blank" rel="noreferrer">See the receipt</a>.</>}{c?.spot_id && <> <a href={`/app/moveouts/${id}/spots/${c.spot_id}`}>See the photos</a>.</>}</p>
                 {!locked && mine.map((p) => <p key={p.say} className={p.stops ? "stop" : "hint"}>{p.say}</p>)}
+                {lost.filter((x) => x.charge === l.charge.id).map((x) => <p key={x.side} className="hint">{x.side === "move-in" ? "Move-in" : "Move-out"} photo: {cannotShow(x.file)}. <a href={`/app/moveouts/${id}/spots/${x.spot}`}>Add it again</a>.</p>)}
                 {a && <p className={a.say === "dispute" ? "said no" : "said"}><b>{a.say === "dispute" ? "The tenant disagrees:" : "The tenant agrees."}</b> {a.note}</p>}
                 {!locked && c && <div className="acts">{c.approved_at ? <><span className="ok">Approved by {c.approved_by}</span> <Do path={`/api/charges/${c.id}`} method="PUT" body={{ approved: false }}>Take back</Do></> : !mine.some((p) => p.stops) && <span className="yes"><Do path={`/api/charges/${c.id}`} method="PUT" body={{ approved: true }}>Approve</Do></span>} <Do path={`/api/charges/${c.id}`} method="DELETE" confirm="Delete this charge?">Delete</Do><details open={mine.some((p) => p.stops) || undefined}><summary>{mine.some((p) => p.stops) ? "Settle this" : "Change"}</summary><ChargeForm moveout={id} state={m.state} old={c} spots={pick} /></details></div>}
               </li>; })}</ul>
@@ -41,6 +44,7 @@ export default async function Page({ params }: PageProps<"/app/moveouts/[id]">) 
           </section>
         </div>
         <aside aria-label="Statement"><h2>Statement</h2><Sum s={s} />
+          {files > 0 && <p className="strip" role="note">{files === 1 ? "1 photo can't be shown in the statement." : `${files} photos can't be shown in the statement.`} The paper will say so where the photo belongs. Look at the charges, and add {files === 1 ? "it" : "them"} again before you send this.</p>}
           <p><a className="button second" href={`/api/moveouts/${id}/statement`} download>{locked ? "Download what you sent" : "Download the draft"}</a></p>
           {locked ? <><h3>Tenant&apos;s link</h3><p>They can read the statement, see the photos behind each charge, and agree or disagree.</p><ShareLink kind="moveout" id={id} link={getShare(ws, "moveout", id)} /><Do path={`/api/moveouts/${id}/send`} method="DELETE" confirm="Reopen it? The tenant's answers are cleared, and their link shows nothing until you send again. The history keeps both.">Reopen to correct</Do></>
             : stops ? <p className="wait"><b>{stops} {stops === 1 ? "thing" : "things"} to settle first.</b> Every charge needs your decision and approval.</p>

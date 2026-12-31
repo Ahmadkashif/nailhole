@@ -2,7 +2,8 @@
 import { PDFDocument, type PDFFont, type PDFImage, rgb, StandardFonts } from "pdf-lib";
 import { states } from "../engine/data/states.ts";
 import { interest } from "../engine/statement.ts";
-import { photo, today } from "./moveouts.ts";
+import { today } from "./moveouts.ts";
+import { cannotShow, picture } from "./pictures.ts";
 import { HOW, KIND, type Sent } from "./types.ts";
 import { money, niceDate } from "./words.ts";
 
@@ -51,13 +52,17 @@ export async function statementPdf(ws: { id: string }, s: Omit<Sent, "on" | "how
     const top = y; text(`${KIND[c.kind]}${c.where ? `, ${c.where}` : ""}`, { font: bold, gap: 1, width: 380 });
     const v = money(l.cents); page.drawText(v, { x: W - M - bold.widthOfTextAtSize(v, 11), y: top - 11, size: 11, font: bold, color: ink });
     text(c.what, { gap: 1 }); text(`Work cost ${money(c.costCents)}. ${l.how}.${c.receipts ? " Receipt or quote on file." : ""}`, { size: 9.5, c: soft });
-    const wide = (W - 2 * M - 12) / 2, pics: ([string, PDFImage] | null)[] = [];
-    for (const [name, id] of [["Move-in", p?.before], ["Move-out", p?.after]] as const) { if (!id) { pics.push(null); continue; } try { const f = photo(ws, id), own = new Uint8Array(f.data); /* a copy: Node keeps small files in shared memory, and embedJpg reads that from its start */ pics.push([name, f.type === "image/png" ? await pdf.embedPng(own) : await pdf.embedJpg(own)]); } catch { pics.push(null); } }
-    if (pics.some(Boolean)) {
-      const sized = pics.map((q) => { if (!q) return null; const k = Math.min(wide / q[1].width, 170 / q[1].height); return { name: q[0], im: q[1], w: q[1].width * k, h: q[1].height * k }; }), h = Math.max(...sized.map((q) => q?.h ?? 0));
+    const wide = (W - 2 * M - 12) / 2, pics: ({ name: string; im: PDFImage } | { name: string; rows: string[] })[] = [];
+    // "No photo" is only true when none was saved. One that can't be read is named, so the landlord can open the original.
+    if (p?.before || p?.after) for (const [name, none, id] of [["Move-in", "No move-in photo", p.before], ["Move-out", "No move-out photo", p.after]] as const) {
+      const q = id ? await picture(pdf, ws, id) : null;
+      pics.push(!q ? { name: "", rows: [none] } : "file" in q ? { name, rows: wrap(cannotShow(q.file), normal, 9, wide) } : { name, im: q });
+    }
+    if (pics.length) {
+      const sized = pics.map((q) => { if ("rows" in q) return { ...q, h: q.rows.length * 12 }; const k = Math.min(wide / q.im.width, 170 / q.im.height); return { ...q, w: q.im.width * k, h: q.im.height * k }; }), h = Math.max(...sized.map((q) => q.h));
       room(h + 24);
       const photosTop = y;
-      sized.forEach((q, n): void => { const x: number = M + n * (wide + 12); if (!q) { page.drawText(n ? "No move-out photo" : "No move-in photo", { x, y: photosTop - 11, size: 9, font: normal, color: soft }); return; } page.drawText(q.name, { x, y: photosTop - 10, size: 9, font: bold, color: soft }); page.drawImage(q.im, { x, y: photosTop - 15 - q.h, width: q.w, height: q.h }); });
+      sized.forEach((q, n): void => { const x: number = M + n * (wide + 12); if (q.name) page.drawText(q.name, { x, y: photosTop - 10, size: 9, font: bold, color: soft }); if ("rows" in q) { q.rows.forEach((t, i) => page.drawText(t, { x, y: photosTop - (q.name ? 22 : 11) - i * 12, size: 9, font: normal, color: soft })); return; } page.drawImage(q.im, { x, y: photosTop - 15 - q.h, width: q.w, height: q.h }); });
       y -= h + 24;
     }
     rule();
