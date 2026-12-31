@@ -1,0 +1,3 @@
+/** A wall with one nail hole, and the smear of filler beside it. */
+export const Mark = () => <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path fill="#0f332e" d="M3 5.500C3 4 4 3 5.500 3h21C28 3 29 4 29 5.500v21c0 1.500-1 2.500-2.500 2.500h-21C4 29 3 28 3 26.500z" /><path className="smear" fill="#fff" d="M3 20.500c5-3.500 9 1.500 14-1.500s7-4 12-2.500v10c0 1.500-1 2.500-2.500 2.500h-21C4 29 3 28 3 26.500z" /><circle cx="19.500" cy="10.500" r="3.700" fill="#ffd53d" /><circle cx="19.500" cy="10.500" r="1.600" fill="#0f332e" /></svg>;
+export const Brand = () => <span className="brand"><Mark /><span>Nailhole</span></span>;

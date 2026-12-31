@@ -1,0 +1,70 @@
+// The itemised statement as a PDF, with each charge's photos side by side.
+import { PDFDocument, type PDFFont, type PDFImage, rgb, StandardFonts } from "pdf-lib";
+import { states } from "../engine/data/states.ts";
+import { interest } from "../engine/statement.ts";
+import { photo, today } from "./moveouts.ts";
+import { HOW, KIND, type Sent } from "./types.ts";
+import { money, niceDate } from "./words.ts";
+
+const ink = rgb(0.06, 0.2, 0.18), soft = rgb(0.3, 0.38, 0.37), line = rgb(0.78, 0.82, 0.81), W = 612, H = 792, M = 54;
+/** The PDF's built-in letters cover Western Europe. Accents outside that are dropped, and other scripts show as "?". */
+export function plain(font: PDFFont, text: string): string {
+  return [...text.normalize("NFC").replace(/\s+/g, " ")].map((c) => {
+    for (const t of [c, c.normalize("NFD").replace(/\p{M}/gu, "")]) { try { font.encodeText(t); if (t) return t; } catch { /* next */ } }
+    return "?";
+  }).join("");
+}
+
+export async function statementPdf(ws: { id: string }, s: Omit<Sent, "on" | "how"> & Partial<Pick<Sent, "on" | "how">>): Promise<Uint8Array<ArrayBuffer>> {
+  const pdf = await PDFDocument.create(), normal = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold), r = states[s.tenancy.state], st = s.statement;
+  pdf.setTitle(`Security deposit statement, ${s.home}`); pdf.setCreator("Nailhole"); pdf.setProducer("Nailhole"); pdf.setLanguage("en-US");
+  let page = pdf.addPage([W, H]), y = H - M;
+  const room = (h: number) => { if (y - h < M + 14) { page = pdf.addPage([W, H]); y = H - M; } };
+  const wrap = (t: string, font: PDFFont, size: number, width: number) => {
+    const rows: string[] = []; let row = "";
+    for (let word of plain(font, t).split(" ")) {
+      while (font.widthOfTextAtSize(word, size) > width) { let n = word.length; while (n > 1 && font.widthOfTextAtSize(word.slice(0, n), size) > width) n--; if (row) rows.push(row); rows.push(word.slice(0, n)); word = word.slice(n); row = ""; }
+      const next = row ? `${row} ${word}` : word;
+      if (font.widthOfTextAtSize(next, size) > width) { rows.push(row); row = word; } else row = next;
+    }
+    if (row) rows.push(row);
+    return rows;
+  };
+  const text = (t: string, { size = 10.5, font = normal, c = ink, x = M, gap = 4, width = W - M - x }: { size?: number; font?: PDFFont; c?: ReturnType<typeof rgb>; x?: number; gap?: number; width?: number } = {}) => { for (const l of wrap(t, font, size, width)) { room(size * 1.4); y -= size * 1.05; page.drawText(l, { x, y, size, font, color: c }); y -= size * 0.35; } y -= gap; };
+  const rule = () => { y -= 4; page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.7, color: line }); y -= 10; };
+  const sum = (label: string, cents: number, font = normal, size = 10.5) => { room(20); y -= size * 1.1; page.drawText(plain(font, label), { x: M, y, size, font, color: ink }); const v = money(cents); page.drawText(v, { x: W - M - font.widthOfTextAtSize(v, size), y, size, font, color: ink }); y -= 7; };
+
+  text("Security deposit statement", { size: 21, font: bold, gap: 8 });
+  text(s.on ? `Sent ${niceDate(s.on)}. ${HOW[s.how!]}.` : "Draft. Not approved or sent yet.", { font: bold, c: soft, gap: 10 });
+  for (const [a, b] of [["From", s.from], ["To", [s.tenant, s.mailTo].filter(Boolean).join(", ")], ["Home", `${s.home}, ${r.name}`], ["Tenancy ended", niceDate(s.tenancy.ended)], ["Home given back", niceDate(s.tenancy.left)]] as const) { room(20); page.drawText(a, { x: M, y: y - 11, size: 10.5, font: bold, color: soft }); text(b, { x: M + 110 }); }
+  rule();
+  sum("Deposit held", st.depositCents);
+  const i = interest(s.tenancy, s.on ?? today());
+  if (st.interestCents) sum(`Interest, ${i?.percent ?? ""}% a year for ${i?.months ?? ""} months`, st.interestCents);
+  sum("Charges below", 0 - st.lines.reduce((n, l) => n + l.cents, 0));
+  y -= 2; sum(st.owedCents ? "Still owed by tenant" : "Refund to tenant", st.owedCents || st.refundCents, bold, 14);
+  rule();
+  text("Charges", { size: 14, font: bold, gap: 6 });
+  if (!st.lines.length) text("Nothing was charged. The whole deposit is returned.");
+  for (const l of st.lines) {
+    const c = l.charge, p = s.photos[c.id]; room(p?.after || p?.before ? 230 : 60);
+    const top = y; text(`${KIND[c.kind]}${c.where ? `, ${c.where}` : ""}`, { font: bold, gap: 1, width: 380 });
+    const v = money(l.cents); page.drawText(v, { x: W - M - bold.widthOfTextAtSize(v, 11), y: top - 11, size: 11, font: bold, color: ink });
+    text(c.what, { gap: 1 }); text(`Work cost ${money(c.costCents)}. ${l.how}.${c.receipts ? " Receipt or quote on file." : ""}`, { size: 9.5, c: soft });
+    const wide = (W - 2 * M - 12) / 2, pics: ([string, PDFImage] | null)[] = [];
+    for (const [name, id] of [["Move-in", p?.before], ["Move-out", p?.after]] as const) { if (!id) { pics.push(null); continue; } try { const f = photo(ws, id); pics.push([name, f.type === "image/png" ? await pdf.embedPng(f.data) : await pdf.embedJpg(f.data)]); } catch { pics.push(null); } }
+    if (pics.some(Boolean)) {
+      const sized = pics.map((q) => { if (!q) return null; const k = Math.min(wide / q[1].width, 170 / q[1].height); return { name: q[0], im: q[1], w: q[1].width * k, h: q[1].height * k }; }), h = Math.max(...sized.map((q) => q?.h ?? 0));
+      room(h + 24);
+      const photosTop = y;
+      sized.forEach((q, n): void => { const x: number = M + n * (wide + 12); if (!q) { page.drawText(n ? "No move-out photo" : "No move-in photo", { x, y: photosTop - 11, size: 9, font: normal, color: soft }); return; } page.drawText(q.name, { x, y: photosTop - 10, size: 9, font: bold, color: soft }); page.drawImage(q.im, { x, y: photosTop - 15 - q.h, width: q.w, height: q.h }); });
+      y -= h + 24;
+    }
+    rule();
+  }
+  room(80); text("The rule", { size: 12, font: bold });
+  text(`${r.cite}. ${r.days} ${r.weekdays ? "weekdays" : "days"} from the day ${r.startWords}. ${r.source.url}`, { size: 9, c: soft });
+  text("If you disagree with a charge, reply in writing and say which one and why.", { size: 9.5 });
+  const pages = pdf.getPages(); pages.forEach((p, n) => p.drawText(plain(normal, `${s.on ? "" : "DRAFT. "}${s.home.slice(0, 60)}. Page ${n + 1} of ${pages.length}`), { x: M, y: 30, size: 8, font: normal, color: soft }));
+  return new Uint8Array(await pdf.save());
+}

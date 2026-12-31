@@ -1,0 +1,103 @@
+import { PDFDocument } from "pdf-lib";
+import { expect, test } from "vitest";
+import { product } from "@config";
+import { states } from "@/engine/data/states";
+import type { StateId } from "@/engine/types";
+import { today } from "@/product/moveouts";
+import { HOW, KIND, VERDICT } from "@/product/types";
+import { db } from "@/server/db";
+import { Browser, pdf, type Person, signUp, upload } from "./helpers";
+import { addCharge, addMoveout, addSpot, charge, jpg, moveout, sent } from "./made";
+
+const send = (p: Person, m: string, how = "first", on = "2026-12-05") => p.post(`/api/moveouts/${m}/send`, { on, how });
+const pages = async (p: Person, m: string) => { const r = await p.get(`/api/moveouts/${m}/statement`); expect(r.headers.get("content-type")).toBe("application/pdf"); return (await PDFDocument.load(await r.arrayBuffer())).getPageCount(); };
+
+test.each(Object.keys(states) as StateId[])("%s: from photos to a sent statement", async (state) => {
+  const p = await signUp(), m = await addMoveout(p, { state }), s = await addSpot(p, m);
+  await addCharge(p, m, { spotId: s });
+  expect(await pages(p, m)).toBeGreaterThan(0);
+  expect((await send(p, m)).status).toBe(200);
+  const w = await p.ok("GET", `/api/moveouts/${m}`);
+  expect(w.statement.keptCents).toBe(8500);
+  expect(w.statement.refundCents).toBe(150_000 + w.statement.interestCents - 8500);
+  expect(await pages(p, m)).toBeGreaterThan(0);
+});
+
+test.each(Object.keys(KIND))("a %s charge can be added, approved and sent", async (kind) => {
+  const p = await signUp(), m = await addMoveout(p), s = await addSpot(p, m);
+  await addCharge(p, m, { kind, spotId: s });
+  expect((await send(p, m)).status).toBe(200);
+  expect(await pages(p, m)).toBeGreaterThan(0);
+});
+test.each(Object.keys(VERDICT))("%s as the decision on a mark", async (verdict) => {
+  const p = await signUp(), m = await addMoveout(p), s = await addSpot(p, m), c = await addCharge(p, m, { spotId: s, verdict }, false);
+  const ok = await p.call("PUT", `/api/charges/${c}`, { approved: true });
+  expect(ok.status).toBe(verdict === "unsure" ? 409 : 200);
+  expect((await p.ok("GET", `/api/moveouts/${m}`)).statement.lines[0].cents).toBe(verdict === "damage" || verdict === "unsure" ? 8500 : 0);
+});
+test.each(Object.keys(HOW))("sent by %s", async (how) => { const p = await signUp(), m = await addMoveout(p); expect((await send(p, m, how)).status).toBe(200); expect(await pages(p, m)).toBe(1); });
+test("repair and replace", async () => {
+  const p = await signUp(), m = await addMoveout(p), s = await addSpot(p, m);
+  await addCharge(p, m, { spotId: s, work: "replace", costCents: 60_000, lifeMonths: 60, ageMonths: 45 });
+  expect((await p.ok("GET", `/api/moveouts/${m}`)).statement.keptCents).toBe(15_000);
+});
+test.each(product.uploads.types)("a receipt as %s", async (type) => {
+  const p = await signUp(), m = await addMoveout(p), c = await addCharge(p, m, { kind: "other" }), png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const { charge: row } = await p.ok("POST", `/api/charges/${c}/receipt`, upload("r", type.endsWith("pdf") ? pdf : type.endsWith("png") ? png : jpg()));
+  expect((await p.get(`/api/photos/${row.receipt_file}`)).headers.get("content-type")).toBe(type);
+});
+
+test("a sent statement is locked and keeps its numbers, and can be reopened", async () => {
+  const p = await signUp(), { m, s, c } = await sent(p);
+  for (const [method, url, body] of [["PATCH", `/api/moveouts/${m}`, moveout()], ["POST", `/api/moveouts/${m}/charges`, charge()], ["PATCH", `/api/charges/${c}`, charge()], ["DELETE", `/api/charges/${c}`, undefined], ["DELETE", `/api/spots/${s}`, undefined], ["PATCH", `/api/spots/${s}`, { name: "x" }], ["POST", `/api/moveouts/${m}/send`, { on: "2026-12-05", how: "first" }]] as const)
+    expect([url, (await p.call(method, url, body)).status]).toEqual([url, 409]);
+  await p.ok("DELETE", `/api/moveouts/${m}/send`);
+  await p.ok("PATCH", `/api/charges/${c}`, charge({ spotId: s, costCents: 5000 }));
+  expect((await send(p, m)).status).toBe(409); // the change needs a fresh approval
+  await p.ok("PUT", `/api/charges/${c}`, { approved: true });
+  expect((await send(p, m)).status).toBe(200);
+  expect((db().prepare("select count(*) n from audit where workspace_id = ? and action = 'statement.reopened'").get(p.ws) as { n: number }).n).toBe(1);
+});
+
+test("a new photo takes back the approval that leaned on the old one", async () => {
+  const p = await signUp(), m = await addMoveout(p), s = await addSpot(p, m), c = await addCharge(p, m, { spotId: s });
+  await p.ok("PATCH", `/api/spots/${s}`, { marks: [{ x: 0.1, y: 0.1, w: 0.1, h: 0.1 }] });
+  const f = upload("b.jpg", jpg("desk-out")); f.set("side", "after");
+  expect((await p.ok("POST", `/api/spots/${s}/photo`, f)).spot.marks).toBeNull();
+  expect((await p.ok("GET", `/api/moveouts/${m}`)).charges.find((x: { id: string }) => x.id === c).approved_at).toBeNull();
+  expect((db().prepare("select count(*) n from file where workspace_id = ?").get(p.ws) as { n: number }).n).toBe(2);
+});
+
+test("what is refused, in words", async () => {
+  const p = await signUp(), m = await addMoveout(p), other = await addMoveout(p), s = await addSpot(p, other);
+  const say = async (r: Response) => [r.status, (await r.json()).error];
+  expect(await say(await p.post("/api/moveouts", moveout({ state: "CA" })))).toEqual([400, "state: Choose one of the states we cover"]);
+  expect(await say(await p.post("/api/moveouts", moveout({ ended: "2026-02-30" })))).toEqual([400, "ended: That day doesn't exist"]);
+  expect(await say(await p.post("/api/moveouts", moveout({ paidOn: "2026-12-30" })))).toEqual([400, "paidOn: The deposit can't be paid after the tenant left"]);
+  expect((await p.post(`/api/moveouts/${m}/charges`, charge({ spotId: s }))).status).toBe(400);
+  expect((await p.post(`/api/moveouts/${m}/charges`, charge({ costCents: -1 }))).status).toBe(400);
+  const f = upload("a.txt", "not a picture"); f.set("side", "after");
+  expect((await p.post(`/api/spots/${s}/photo`, f)).status).toBe(415);
+  const g = upload("a.jpg", jpg()); g.set("side", "middle");
+  expect((await p.post(`/api/spots/${s}/photo`, g)).status).toBe(400);
+  expect(await say(await send(p, m, "first", "2099-01-01"))).toEqual([400, "The day you sent it can't be in the future."]);
+  expect(await say(await send(p, m, "first", "2026-11-01"))).toEqual([400, "The day you sent it can't be before the tenant left."]);
+});
+
+test("deleting a move-out deletes its photos", async () => {
+  const p = await signUp(), { m } = await sent(p);
+  await p.ok("DELETE", `/api/moveouts/${m}`);
+  for (const t of ["moveout", "spot", "charge", "file"]) expect([t, (db().prepare(`select count(*) n from ${t} where workspace_id = ?`).get(p.ws) as { n: number }).n]).toEqual([t, 0]);
+});
+
+test("the sample fills every state of the job", async () => {
+  const b = new Browser(); await b.ok("POST", "/api/sample");
+  const { moveouts } = await b.ok("GET", "/api/moveouts");
+  expect(moveouts).toHaveLength(5);
+  const all = await Promise.all(moveouts.map((m: { id: string }) => b.ok("GET", `/api/moveouts/${m.id}`)));
+  expect(all.filter((w) => w.moveout.sent_on)).toHaveLength(2);
+  expect(all.filter((w) => !w.moveout.sent_on && w.statement.ready).map((w) => w.moveout.state).sort()).toEqual(["MN", "MT"]);
+  expect(all.find((w) => w.moveout.state === "MT").statement.daysLeft).toBe(6);
+  for (const m of moveouts) expect((await b.get(`/api/moveouts/${m.id}/statement`)).status).toBe(200);
+  expect(today()).toMatch(/^\d{4}-\d\d-\d\d$/);
+});
