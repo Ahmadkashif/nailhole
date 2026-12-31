@@ -1,3 +1,4 @@
+import { readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import hero from "../../src/product/hero.json" with { type: "json" };
@@ -115,6 +116,41 @@ test("a landlord settles a deposit, and the tenant answers from their link", asy
   await page.getByRole("button", { name: "Delete", exact: true }).click(); await page.getByRole("button", { name: /^Yes/ }).click();
   await expect(page.getByRole("heading", { name: "Add your first move-out" })).toBeVisible();
   expect(errors).toEqual([]); expect(theirs).toEqual([]);
+});
+
+test("a photo that can't be read gives a warning before the statement is sent", async ({ page }) => {
+  await signUp(page); await addHome(page);
+  await page.getByRole("button", { name: "Add this move-out" }).click();
+  await page.getByLabel("Room", { exact: true }).first().fill("Living room"); await page.getByLabel("Spot, such as").fill("Wall by the lamp");
+  await page.getByLabel("Move-in photo").setInputFiles(pic("corner-in")); await page.getByLabel("Move-out photo").setInputFiles(pic("corner-out"));
+  await page.getByRole("button", { name: "Add this spot" }).click(); await page.waitForURL("**/spots/**");
+  await page.locator(".crumb a").click();
+  await page.getByText("Add rent, cleaning, a bill or other damage").click();
+  const more = page.locator("section[aria-labelledby=ch] > .adder");
+  await more.getByLabel("What it is for").fill("Cleaning the wall"); await more.getByRole("textbox", { name: "Amount, in dollars", exact: true }).fill("40");
+  await more.getByRole("button", { name: "Add this charge" }).click();
+  await expect(page.getByRole("heading", { name: "Cleaning the wall" })).toBeVisible();
+  const id = page.url().split("/").at(-1)!, spot = (await page.locator(".spots a").first().getAttribute("href"))!.split("/").at(-1)!;
+  // The form for a charge written by hand has no spot, so this one is set the way the spot page does it.
+  const c = (await (await page.request.get(`/api/moveouts/${id}`)).json()).charges[0];
+  expect((await page.request.patch(`/api/charges/${c.id}`, { headers: { origin: new URL(page.url()).origin }, data: { kind: c.kind, spotId: spot, room: "Living room", what: c.what, costCents: c.cost_cents } })).status()).toBe(200);
+  await page.reload();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByLabel("How you sent it")).toBeVisible();
+  await expect(page.getByText("can't be shown in the statement")).toHaveCount(0);
+  const file = (await page.locator(".spots img").first().getAttribute("src"))!.split("/").at(-1)!;
+  const at = readdirSync(".e2e-data/files", { recursive: true }).map(String).find((x) => x.endsWith(file))!;
+  rmSync(`.e2e-data/files/${at}`);
+  await page.reload();
+  await expect(page.getByText("1 photo can't be shown in the statement.")).toBeVisible();
+  await expect(page.getByText("Move-in photo: This photo could not be shown: corner-in.jpg.")).toBeVisible();
+  await checkPage(page);
+  await page.getByRole("link", { name: "Add it again" }).click();
+  await page.waitForURL("**/spots/**");
+  await page.getByLabel(/move-in photo/i).first().setInputFiles(pic("corner-in"));
+  await expect.poll(async () => (await (await page.request.get(`/api/moveouts/${id}`)).json()).spots[0].before_file).not.toBe(file);
+  await page.goto(`/app/moveouts/${id}`);
+  await expect(page.getByText("can't be shown in the statement")).toHaveCount(0);
 });
 
 test("every state on the form gives a date and can be saved", async ({ page }) => {

@@ -1,6 +1,6 @@
 # Status of Nailhole, 2026-12-31
 
-123 unit and API tests and 16 browser tests pass. The browser tests walk the full journey at laptop and phone size (360 pixels) on a production build. All of it also ran from a clean copy, where a backup was restored and the Docker image was built, started and asked for a sample. After that we changed how the font loads, fixed the move-out page, which was too wide on a phone, and made the width test stricter. The unit, API and browser tests ran again after those changes. The clean copy and Docker were not repeated.
+127 unit and API tests and 18 browser tests pass. The browser tests walk the full journey at laptop and phone size (360 pixels) on a production build. All of it also ran from a clean copy, where a backup was restored and the Docker image was built, started and asked for a sample. After that we changed how the font loads, fixed the move-out page, which was too wide on a phone, and made the width test stricter. The unit, API and browser tests ran again after those changes. The clean copy and Docker were not repeated.
 
 | # | Criterion | State | Proof |
 |---|---|---|---|
@@ -34,6 +34,7 @@ Lighthouse on the production build, on this computer. Home and pricing: performa
 ## Known limits
 - Several other states' sites refused automated requests or didn't answer, so we left those states out.
 - About half of clean photo pairs get a false mark. A person decides about each one.
+- A saved photo that is gone or damaged is named in the statement, and the page warns before it is sent. The check finds a missing file, a shortened one, and one that is no longer a picture. It can't see small damage inside a photo.
 - HEIC photos work only where the browser can open them, which today means Safari.
 - State laws change. Each rule shows the day we read it. Read them again at least once a year.
 - Market figures come mostly from search summaries, and `docs/MARKET.md` says which.

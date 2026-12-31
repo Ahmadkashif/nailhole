@@ -1,11 +1,16 @@
+import { rmSync, writeFileSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { expect, test, vi } from "vitest";
 import { product } from "@config";
 import { states } from "@/engine/data/states";
 import type { StateId } from "@/engine/types";
-import { today } from "@/product/moveouts";
+import { today, whole } from "@/product/moveouts";
+import { unshown } from "@/product/pictures";
 import { HOW, KIND, VERDICT } from "@/product/types";
 import { db } from "@/server/db";
+import { getFile } from "@/server/files";
+import { scoped } from "@/server/scoped";
 import { Browser, pdf, type Person, signUp, upload } from "./helpers";
 import { addCharge, addMoveout, addSpot, charge, jpg, moveout, sent } from "./made";
 
@@ -115,4 +120,33 @@ test("small photos are in the statement too", async () => {
   expect(blocks).toEqual([small.length, small.length]);
   const pictures = pdf.context.enumerateIndirectObjects().map(([, o]) => o).filter((o) => o instanceof PDFRawStream && o.dict.get(PDFName.of("Subtype")) === PDFName.of("Image")) as PDFRawStream[];
   expect(pictures.map((x) => Buffer.from(x.contents).equals(small))).toEqual([true, true]);
+});
+
+/** The words in a statement. The built-in letters are written as hex. */
+async function words(p: Person, m: string) {
+  const pdf = await PDFDocument.load(await (await p.get(`/api/moveouts/${m}/statement`)).arrayBuffer());
+  return pdf.context.enumerateIndirectObjects().map(([, o]) => { try { return [...inflateSync((o as PDFRawStream).contents).toString("latin1").matchAll(/<([0-9A-Fa-f]+)> Tj/g)].map((x) => Buffer.from(x[1]!, "hex").toString("latin1")).join(" "); } catch { return ""; } }).join(" ");
+}
+test.each(["gone", "damaged", "cut short"])("a saved photo that is %s is named in the statement, never called missing", async (how) => {
+  const p = await signUp(), m = await addMoveout(p), s = await addSpot(p, m, false);
+  for (const [side, name] of [["before", "hall in.jpg"], ["after", "hall out.jpg"]] as const) { const f = upload(name, jpg()); f.set("side", side); await p.ok("POST", `/api/spots/${s}/photo`, f); }
+  await addCharge(p, m, { spotId: s });
+  const lost = async () => (await unshown({ id: p.ws }, whole({ data: scoped(p.ws) }, m))).map((x) => [x.side, x.file]), hurt = (id: string) => { const f = getFile(p.ws, id); if (how === "gone") rmSync(f.path); else writeFileSync(f.path, how === "damaged" ? Buffer.alloc(f.bytes, 7) : jpg().subarray(0, 5000)); };
+  expect(await lost()).toEqual([]);
+  expect(await words(p, m)).not.toContain("could not be shown");
+  const row = scoped(p.ws).get<{ before_file: string; after_file: string }>("spot", s);
+  hurt(row.before_file);
+  expect(await lost()).toEqual([["move-in", "hall in.jpg"]]);
+  let said = await words(p, m);
+  expect(said).toContain("This photo could not be shown: hall in.jpg"); expect(said).not.toMatch(/No move-(in|out) photo/);
+  // Both: the statement still speaks of them.
+  hurt(row.after_file); said = await words(p, m);
+  expect(said).toContain("This photo could not be shown: hall in.jpg"); expect(said).toContain("This photo could not be shown: hall out.jpg");
+  // The landlord can still send it, and the locked copy says the same.
+  expect((await send(p, m)).status).toBe(200); expect(await words(p, m)).toContain("hall out.jpg");
+});
+test("a photo that was never added is still called that", async () => {
+  const p = await signUp(), m = await addMoveout(p), s = await addSpot(p, m, false), f = upload("out.jpg", jpg());
+  f.set("side", "after"); await p.ok("POST", `/api/spots/${s}/photo`, f); await addCharge(p, m, { spotId: s });
+  const said = await words(p, m); expect(said).toContain("No move-in photo"); expect(said).not.toContain("could not be shown");
 });
