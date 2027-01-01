@@ -1,5 +1,6 @@
 "use client";
 import { useId } from "react";
+import { addDays } from "@/engine/dates";
 import { HOW } from "@/product/choices";
 import { Field, Form } from "./form";
 import { send } from "./send";
@@ -8,7 +9,7 @@ export function SendForm({ moveout, today, first }: { moveout: string; today: st
   const id = useId();
   return (
     <Form button="Mark as sent" action={async (v) => { await send(`/api/moveouts/${moveout}/send`, { on: v.on, how: v.how }); window.location.reload(); }}>
-      <Field label="Day you sent it" name="on" type="date" defaultValue={today} min={first} max={today} />
+      <Field label="Day you sent it" name="on" type="date" defaultValue={today} min={first === addDays(today, 1) ? today : first} max={today} />
       <p data-part="field"><label htmlFor={id}>How you sent it</label><select id={id} name="how">{Object.entries(HOW).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></p>
     </Form>
   );

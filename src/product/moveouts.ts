@@ -1,4 +1,5 @@
 // Everything a member can do with a move-out. Routes and the sample both go through here.
+import { addDays } from "../engine/dates.ts";
 import { states } from "../engine/data/states.ts";
 import { statement, type Statement } from "../engine/statement.ts";
 import type { Charge, Tenancy } from "../engine/types.ts";
@@ -148,7 +149,8 @@ export async function setReceipt(ws: Place, id: string, file: File | { name: str
 export function markSent(ws: Place, id: string, on: string, how: How): MoveoutRow {
   const m = open(ws, id), { spots, charges } = whole(ws, id), s = work(m, spots, charges, on);
   if (on > today(ws)) throw new Oops(400, "The day you sent it can't be in the future.");
-  if (on < m.left_on) throw new Oops(400, "The day you sent it can't be before the tenant left.");
+  // After a move to a zone further west, the day the tenant left can be tomorrow here. Today is then taken. Further ahead it was typed in, and the order holds.
+  if (on < m.left_on && !(on === today(ws) && m.left_on <= addDays(on, 1))) throw new Oops(400, "The day you sent it can't be before the tenant left.");
   if (!s.ready) throw new Oops(409, `Not ready to send. ${s.problems.find((p) => p.stops)!.say}`, "not_ready");
   const sent: Sent = { ...draft(ws, { moveout: m, spots, charges, statement: s }), on, how };
   const next = ws.data.update<MoveoutRow>("moveout", id, { sent_on: on, sent_how: how, sent, answers: null, answered_at: null });
