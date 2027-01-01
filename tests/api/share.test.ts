@@ -1,3 +1,4 @@
+import { PDFDocument } from "pdf-lib";
 import { expect, test } from "vitest";
 import { db } from "@/server/db";
 import { openShare } from "@/server/share";
@@ -33,7 +34,9 @@ test("the tenant sees one statement by link and answers each charge", async () =
   expect((await b.get(`/api/shared/${token}/photos/${spots[0].before_file}`)).headers.get("content-type")).toBe("image/jpeg");
   const theirs = (await p.ok("GET", `/api/moveouts/${other.m}`)).spots[0].before_file;
   expect((await b.get(`/api/shared/${token}/photos/${theirs}`)).status).toBe(404);
-  expect(Buffer.from(await (await b.get(`/api/shared/${token}/statement`)).arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+  const pdf = await PDFDocument.load(await (await b.get(`/api/shared/${token}/statement`)).arrayBuffer(), { updateMetadata: false });
+  // Its properties name the landlord's document and the PDF library, not us.
+  expect([pdf.getTitle(), pdf.getCreator(), pdf.getProducer()].join(" ")).toMatch(/^Security deposit statement, 12 Example Street pdf-lib/); expect([pdf.getTitle(), pdf.getCreator(), pdf.getProducer(), pdf.getAuthor()].join(" ")).not.toMatch(/nailhole/i);
   await p.ok("DELETE", `/api/moveouts/${m}/send`);
   expect([(await answer(token, c)).status, (await b.get(`/api/shared/${token}/statement`)).status, (await b.get(`/api/shared/${token}/photos/${spots[0].before_file}`)).status]).toEqual([409, 404, 404]);
 });

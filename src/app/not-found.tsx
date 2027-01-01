@@ -1,3 +1,7 @@
-import Link from "next/link";
-import { Brand } from "@/client/brand";
-export default function NotFound() { return <main className="door"><Link href="/" aria-label="Nailhole home"><Brand /></Link><h1>This page doesn&apos;t exist</h1><p>The link may be old, or mistyped.</p><p><Link className="button" href="/">Go to the home page</Link></p></main>; }
+import { quiet } from "@/client/quiet";
+
+// Next.js puts this page inside every other one, private links too. So it holds no name, no logo and no word about what we do.
+export const metadata = quiet("Page not found");
+export default function NotFound() {
+  return <main className="door"><h1>We can&apos;t find that page</h1><p>The link may be old or switched off. If someone sent it to you, ask them for a new one.</p><p><a className="button" href="/">Go to the home page</a></p></main>;
+}

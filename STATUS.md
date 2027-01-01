@@ -14,7 +14,7 @@
 | 8 | A sent statement is locked, reopening is recorded | passed | `moveouts.test.ts`, `journey.spec.ts` |
 | 8b | After a statement was sent once, only an owner can delete the move-out, its spots and its charges | passed | `moveouts.test.ts`, "who can delete what". `journey.spec.ts`, "a member can correct" |
 | 8c | Each sent statement that is reopened keeps its photos and receipts and prints again as it was sent, until an owner deletes the copy | passed | `versions.test.ts`, `journey.spec.ts` |
-| 9 | Tenant's link limited to the sent statement | passed | `share.test.ts`, `moveouts.test.ts`, `journey.spec.ts` |
+| 9 | Tenant's link limited to the sent statement. The page and its title name neither us nor the subject to a chat or the browser's history | passed | `share.test.ts`, `moveouts.test.ts`, `journey.spec.ts` |
 | 10 | Workspaces are kept apart | passed | `isolation.test.ts`, every address with an id and every method |
 | 11 | Plan limits, no pretend payments | passed | `plans.test.ts` |
 | 12 | WCAG 2.1 AA checks, 360 pixels | passed | axe on every page in `journey.spec.ts` |
