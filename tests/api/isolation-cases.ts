@@ -1,6 +1,9 @@
+import { versionsOf } from "@/product/moveouts";
+import { scoped } from "@/server/scoped";
 import { pdf, type Person, upload } from "./helpers";
-import { addCharge, addMoveout, addSpot, charge, moveout } from "./made";
+import { addCharge, addMoveout, addSpot, charge, moveout, sent } from "./made";
 
+const versions = (ws: string, m: string) => versionsOf({ data: scoped(ws) }, m);
 const one = new WeakMap<Person, Promise<string>>();
 /** One move-out for each person, so the cases stay inside the trial. */
 const mine = (p: Person) => { if (!one.has(p)) one.set(p, addMoveout(p, { home: "SECRET-A" })); return one.get(p)!; };
@@ -16,6 +19,7 @@ export const cases: Record<string, { make: (p: Person) => Promise<string>; chang
   "/api/moveouts/[id]/charges": { make: async (p) => `/api/moveouts/${await mine(p)}/charges`, change: charge() },
   "/api/moveouts/[id]/send": { make: async (p) => `/api/moveouts/${await mine(p)}/send`, change: { on: "2026-12-05", how: "first" } },
   "/api/moveouts/[id]/statement": { make: async (p) => `/api/moveouts/${await mine(p)}/statement` },
+  "/api/versions/[id]": { make: async (p) => { const { m } = await sent(p, { home: "SECRET-A" }); await p.ok("DELETE", `/api/moveouts/${m}/send`); return `/api/versions/${versions(p.ws, m)[0].id}`; } },
   "/api/spots/[id]": { make: async (p) => `/api/spots/${await addSpot(p, await mine(p), false)}`, change: { name: "stolen" } },
   "/api/spots/[id]/photo": { make: async (p) => `/api/spots/${await addSpot(p, await mine(p), false)}/photo` },
   "/api/charges/[id]": { make: async (p) => `/api/charges/${await addCharge(p, await mine(p), { kind: "other" }, false)}`, change: charge({ what: "stolen" }) },

@@ -3,11 +3,11 @@ import { states } from "../engine/data/states.ts";
 import { statement, type Statement } from "../engine/statement.ts";
 import type { Charge, Tenancy } from "../engine/types.ts";
 import { Oops } from "../server/errors.ts";
-import { deleteFile, readFile, saveFile } from "../server/files.ts";
+import { deleteFile, fileInUse, readFile, saveFile } from "../server/files.ts";
 import { assertRoom } from "../server/plans.ts";
 import type { Scoped } from "../server/scoped.ts";
 import { assertCanDelete, type Finished } from "./finished.ts";
-import type { ChargeRow, How, Mark, MoveoutRow, NewCharge, NewMoveout, Sent, SpotRow } from "./types.ts";
+import type { ChargeRow, How, Mark, MoveoutRow, NewCharge, NewMoveout, Sent, SpotRow, VersionRow } from "./types.ts";
 
 export type Place = { id: string; name: string; userId: string | null; userName: string; role: "owner" | "member"; data: Scoped; record: (action: string, subject?: string | null, before?: unknown, after?: unknown) => void };
 /** Today on the US east coast, so a countdown is never a day too generous. */
@@ -20,7 +20,7 @@ export const chargeOf = (c: ChargeRow, s?: SpotRow): Charge => ({
 });
 export const marksOf = (s: SpotRow) => (s.marks ? (JSON.parse(s.marks) as Mark[]) : null);
 export const fitOf = (s: SpotRow) => (s.fit ? (JSON.parse(s.fit) as number[]) : null);
-export const sentOf = (m: MoveoutRow) => (m.sent ? (JSON.parse(m.sent) as Sent) : null);
+export const sentOf = (m: Pick<MoveoutRow, "sent">) => (m.sent ? (JSON.parse(m.sent) as Sent) : null);
 
 const NAME = "That move-out";
 export const getMoveout = (ws: Pick<Place, "data">, id: string) => ws.data.get<MoveoutRow>("moveout", id, NAME);
@@ -55,13 +55,16 @@ export function changeMoveout(ws: Place, id: string, given: NewMoveout): Moveout
   ws.record("moveout.changed", m.home, tenancyOf(old), tenancyOf(m));
   return m;
 }
-const drop = (ws: Place, id: string | null) => { if (id) try { deleteFile(ws.id, id); } catch { /* already gone */ } };
+/** Deletes a file that no record holds any more. A photo in a statement that was sent stays with that statement. */
+const drop = (ws: Place, id: string | null) => { if (id && !fileInUse(ws.id, id)) try { deleteFile(ws.id, id); } catch { /* already gone */ } };
+const filesOf = (s: Sent | null) => Object.values(s?.photos ?? {}).flatMap((p) => Object.values(p));
 export function removeMoveout(ws: Place, id: string) {
   const { moveout, spots, charges } = whole(ws, id);
   if (moveout.sent_on) throw new Oops(409, "This statement has gone out, so the move-out can't be deleted. Reopen it first.", "sent");
   assertCanDelete(ws, mark(moveout), "The statement for this move-out was sent once.");
+  const copies = versionsOf(ws, id).flatMap((v) => filesOf(sentOf(v)));
   ws.data.remove("moveout", id);
-  for (const f of [...spots.flatMap((s) => [s.before_file, s.after_file]), ...charges.map((c) => c.receipt_file)]) drop(ws, f);
+  for (const f of [...copies, ...spots.flatMap((s) => [s.before_file, s.after_file]), ...charges.map((c) => c.receipt_file)]) drop(ws, f);
   ws.record("moveout.deleted", moveout.home);
 }
 
@@ -152,16 +155,32 @@ export function markSent(ws: Place, id: string, on: string, how: How): MoveoutRo
   ws.record("statement.sent", m.home, undefined, { on, how, kept: s.keptCents, refund: s.refundCents });
   return next;
 }
+export const ruleOf = (state: MoveoutRow["state"]) => { const r = states[state]; return `${r.cite}. ${r.days} ${r.weekdays ? "weekdays" : "days"} from the day ${r.startWords}. ${r.source.url}`; };
 export function draft(ws: Pick<Place, "name">, w: Whole): Omit<Sent, "on" | "how"> {
   const spot = new Map(w.spots.map((s) => [s.id, s]));
-  return { tenancy: tenancyOf(w.moveout), statement: w.statement, charges: w.charges.map((c) => chargeOf(c, spot.get(c.spot_id ?? ""))), home: w.moveout.home, tenant: w.moveout.tenant, mailTo: w.moveout.mail_to, from: ws.name,
+  return { tenancy: tenancyOf(w.moveout), statement: w.statement, charges: w.charges.map((c) => chargeOf(c, spot.get(c.spot_id ?? ""))), home: w.moveout.home, tenant: w.moveout.tenant, mailTo: w.moveout.mail_to, from: ws.name, rule: ruleOf(w.moveout.state),
     photos: Object.fromEntries(w.charges.map((c) => { const s = spot.get(c.spot_id ?? ""); return [c.id, { before: s?.before_file ?? null, after: s?.after_file ?? null, receipt: c.receipt_file }]; })) };
 }
 export function reopen(ws: Place, id: string): MoveoutRow {
   const m = getMoveout(ws, id);
   if (!m.sent_on) return m;
-  ws.record("statement.reopened", m.home, { on: m.sent_on, how: m.sent_how, sent: sentOf(m)?.statement, answers: m.answers });
+  const sent = sentOf(m);
+  ws.data.insert("sent_version", { moveout_id: id, sent_on: m.sent_on, sent_how: m.sent_how, charges_cents: sent?.statement.lines.reduce((n, l) => n + l.cents, 0), refund_cents: sent?.statement.refundCents, sent: m.sent, answers: m.answers, answered_at: m.answered_at });
+  ws.record("statement.reopened", m.home, { on: m.sent_on, how: m.sent_how, sent: sent?.statement, answers: m.answers });
   return ws.data.update<MoveoutRow>("moveout", id, { sent_on: null, sent_how: null, sent: null, answers: null, answered_at: null });
+}
+
+/** What was sent before, newest first. The statement that is out now is on the move-out itself. */
+export const versionsOf = (ws: Pick<Place, "data">, id: string) => ws.data.list<VersionRow>("sent_version", { where: { moveout_id: id }, desc: true });
+export const getVersion = (ws: Pick<Place, "data">, id: string) => ws.data.get<VersionRow>("sent_version", id, "That copy");
+/** Deletes a kept copy with the photos and receipts that nothing else uses. The line about it stays. */
+export function removeVersion(ws: Place, id: string) {
+  const v = getVersion(ws, id), { home } = getMoveout(ws, v.moveout_id);
+  assertCanDelete(ws, { finished_at: v.created_at }, "This is the proof of what was sent.");
+  if (!v.sent) throw new Oops(409, "There is no copy to delete.");
+  ws.data.update("sent_version", id, { sent: null, answers: null, answered_at: null, removed_by: ws.userName, removed_at: new Date().toISOString() });
+  for (const f of new Set(filesOf(sentOf(v)))) drop(ws, f);
+  ws.record("version.deleted", `${home}, sent ${v.sent_on}`);
 }
 
 /** A photo or receipt that belongs to a move-out of this workspace. */
