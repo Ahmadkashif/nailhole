@@ -11,7 +11,7 @@ import { cents, dollars } from "./money";
 import { send } from "./send";
 
 const full = (d: string) => /^(19|20)\d\d-\d\d-\d\d$/.test(d);
-export function MoveoutForm({ old, today }: { old?: MoveoutRow; today: string }) {
+export function MoveoutForm({ old, from }: { old?: MoveoutRow; from: Record<StateId, string> }) {
   const [state, setState] = useState<StateId | "">(old?.state ?? ""), [ended, setEnded] = useState(old?.ended ?? ""), [left, setLeft] = useState(old?.left_on ?? ""), [address, setAddress] = useState(old?.address_on ?? ""), [asked, setAsked] = useState(old?.asked_on ?? "");
   const id = useId(), r = state ? states[state] : null, ready = r && full(ended) && full(left);
   const d = ready ? due({ state: state as StateId, ended, left, address: full(address) ? address : null, asked: full(asked) ? asked : null, depositCents: 1, paid: null, ratePercent: null }) : null;
@@ -40,7 +40,7 @@ export function MoveoutForm({ old, today }: { old?: MoveoutRow; today: string })
         <Field label="Day it was paid" name="paidOn" type="date" defaultValue={old?.paid_on ?? ""} required={state === "MN" || state === "MD"} hint={state === "MN" || state === "MD" ? `${r!.name} adds interest from this day.` : undefined} />
         {state === "MD" && <Field label="Yearly interest rate, if above 1.5%" name="rate" type="number" step="0.01" min={0} max={25} defaultValue={old?.rate_percent ?? ""} required={false} />}
       </fieldset>
-      <p role="status" className="due-now">{d && r ? <><strong>Due {niceDate(d.date)}.</strong> {daysLeft(daysBetween(today, d.date))}. {r.days} {r.weekdays ? "weekdays" : "days"} from the day {r.startWords}.</> : "Choose the state and the two dates to see the deadline."}</p>
+      <p role="status" className="due-now">{d && r ? <><strong>Due {niceDate(d.date)}.</strong> {daysLeft(daysBetween(from[state as StateId], d.date))}. {r.days} {r.weekdays ? "weekdays" : "days"} from the day {r.startWords}.</> : "Choose the state and the two dates to see the deadline."}</p>
     </Form>
   );
 }

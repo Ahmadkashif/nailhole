@@ -4,7 +4,8 @@ import { addDays } from "../engine/dates.ts";
 import { record } from "../server/audit.ts";
 import { db } from "../server/db.ts";
 import type { Scoped } from "../server/scoped.ts";
-import { addCharge, addMoveout, addSpot, approve, changeSpot, markSent, type Place, setPhoto, setReceipt, today } from "./moveouts.ts";
+import { addCharge, addMoveout, addSpot, approve, changeSpot, markSent, type Place, setPhoto, setReceipt } from "./moveouts.ts";
+import { today } from "../server/zone.ts";
 import { NewCharge, NewMoveout, type Answers, type Mark } from "./types.ts";
 
 // Rooms from ICL-NUIM (CC BY 3.0), with the damage drawn in by us. See DATA_LICENSES.md.
@@ -14,7 +15,7 @@ const receipt = (say: string) => { const s = `BT /F1 12 Tf 50 120 Td (SAMPLE. ${
 /** Fills a sample workspace. Used by "try it with sample data" and by `npm run seed`. Every name and address is made up. */
 export async function seedSample({ id, data }: { id: string; data: Scoped }) {
   const ws: Place = { id, name: "Sample Rentals", userId: null, userName: "Sample Owner", role: "owner", data, record: (...a) => record({ workspaceId: id, userId: null, userName: "Sample Owner" }, ...a) };
-  const now = today(), ago = (n: number) => addDays(now, -n);
+  const now = today(ws), ago = (n: number) => addDays(now, -n);
   const home = (g: Partial<NewMoveout>) => addMoveout(ws, NewMoveout.parse({ home: "", tenant: "", state: "PA", depositCents: 0, ...g }));
   const spot = async (m: string, room: string, name: string, file: string, marks: Mark[] | null, before = true) => {
     const s = addSpot(ws, m, room, name);

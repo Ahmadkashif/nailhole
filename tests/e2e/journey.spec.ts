@@ -5,8 +5,8 @@ import hero from "../../src/product/hero.json" with { type: "json" };
 import { checkPage, lastMail, linkIn, newEmail, openMenu, password, quietLink, signIn, signUp } from "./helpers";
 
 const pic = (n: string) => path.join("src/product/sample", `${n}.jpg`);
-// The same day that the app counts from, also in the hours when it is already tomorrow in London.
-const day = (n: number) => { const d = new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date())}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+// The browser here has the same time zone as the test, and the app takes its day from the browser.
+const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return new Intl.DateTimeFormat("en-CA").format(d); };
 const errorsOn = (page: Page) => { const all: string[] = []; page.on("pageerror", (e) => all.push(e.message)); page.on("console", (m) => { if (m.type() === "error") all.push(m.text()); }); return all; };
 async function addHome(page: Page, state = "Pennsylvania") {
   await page.goto("/app/moveouts/new");
@@ -263,7 +263,12 @@ test("invite, reset, export and delete", async ({ page, browser }) => {
   await theirs.getByLabel("Your name").fill("Guest"); await theirs.getByLabel("Password").fill(password);
   await theirs.getByRole("button", { name: "Create account and join" }).click();
   await expect(theirs.getByRole("heading", { name: "Add your first move-out" })).toBeVisible();
-  await theirs.goto("/app/settings"); await expect(theirs.getByRole("button", { name: "Delete workspace" })).toHaveCount(0); await other.close();
+  await theirs.goto("/app/settings"); await expect(theirs.getByRole("button", { name: "Delete workspace" })).toHaveCount(0); await expect(theirs.getByText("An owner can change it.")).toBeVisible(); await other.close();
+  const box = page.getByRole("combobox", { name: "Time zone" });
+  await expect(box).toHaveValue(Intl.DateTimeFormat().resolvedOptions().timeZone); // From the browser.
+  await box.selectOption({ label: "Hawaii" }); await page.getByRole("button", { name: "Save time zone" }).click(); await expect(page.getByText("Saved.")).toBeVisible();
+  await page.reload(); await expect(box).toHaveValue("Pacific/Honolulu"); await checkPage(page);
+  await page.goto("/app/history"); await expect(page.getByText("changed the time zone")).toBeVisible();
   await openMenu(page); await page.getByRole("button", { name: "Sign out" }).click(); await page.waitForURL("**/");
   await page.goto("/forgot"); await page.getByLabel("Email").fill(email); await page.getByRole("button", { name: "Send me a link" }).click();
   await expect(page.getByText("a link is on its way")).toBeVisible();

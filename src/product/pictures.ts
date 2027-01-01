@@ -10,9 +10,7 @@ export async function picture(pdf: PDFDocument, ws: { id: string }, id: string):
   try {
     const f = photo(ws, id);
     if (f.data.length !== f.bytes) throw new Error("Part of the file is missing.");
-    // A copy, because Node keeps small files in shared memory, and embedJpg reads that memory from its start.
-    const own = new Uint8Array(f.data);
-    return f.type === "image/png" ? await pdf.embedPng(own) : await pdf.embedJpg(own);
+    return f.type === "image/png" ? await pdf.embedPng(f.data) : await pdf.embedJpg(f.data);
   } catch {
     try { return { file: getFile(ws.id, id).name }; } catch { return { file: "" }; }
   }

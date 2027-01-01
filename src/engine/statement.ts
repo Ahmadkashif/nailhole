@@ -43,7 +43,7 @@ export function line(c: Charge): Line {
 
 export type Problem = { charge: string | null; stops: boolean; say: string };
 /** What is missing before a statement can go out. `stops` means it can't be sent yet. */
-export function problems(t: Tenancy, charges: Charge[], sent: string): Problem[] {
+export function problems(t: Tenancy, charges: Charge[], now: string): Problem[] {
   const out: Problem[] = [], r = states[t.state], add = (charge: string | null, stops: boolean, say: string) => out.push({ charge, stops, say });
   for (const c of charges) {
     if (c.costCents < 0 || !Number.isInteger(c.costCents) || (c.setCents !== null && c.setCents < 0)) add(c.id, true, "The amount can't be below zero.");
@@ -63,13 +63,14 @@ export function problems(t: Tenancy, charges: Charge[], sent: string): Problem[]
   if (t.state === "MN" || t.state === "MD") if (!t.paid) add(null, true, "Add the day the deposit was paid, to work out the interest.");
   const d = due(t, !charges.some((c) => line(c).cents));
   if (d.waiting === "address") add(null, false, "The tenant hasn't given a mailing address. Ask for one in writing.");
-  if (sent > d.date) add(null, false, `The deadline was ${d.date}. ${r.missed} Speak to a lawyer before keeping anything.`);
+  if (now > d.date) add(null, false, `The deadline was ${d.date}. ${r.missed} Speak to a lawyer before keeping anything.`);
   return out;
 }
 
 export type Statement = { depositCents: number; interestCents: number; lines: Line[]; keptCents: number; refundCents: number; owedCents: number; due: Due; daysLeft: number; problems: Problem[]; ready: boolean };
-export function statement(t: Tenancy, charges: Charge[], sent: string): Statement {
+/** `now` is the day to count the days left from, when that isn't the day it is sent. */
+export function statement(t: Tenancy, charges: Charge[], sent: string, now = sent): Statement {
   const lines = charges.map(line), total = lines.reduce((n, l) => n + l.cents, 0), interestCents = interest(t, sent)?.cents ?? 0, held = t.depositCents + interestCents;
-  const p = problems(t, charges, sent), d = due(t, total === 0);
-  return { depositCents: t.depositCents, interestCents, lines, keptCents: Math.min(total, held), refundCents: Math.max(0, held - total), owedCents: Math.max(0, total - held), due: d, daysLeft: daysBetween(sent, d.date), problems: p, ready: !p.some((x) => x.stops) };
+  const p = problems(t, charges, now), d = due(t, total === 0);
+  return { depositCents: t.depositCents, interestCents, lines, keptCents: Math.min(total, held), refundCents: Math.max(0, held - total), owedCents: Math.max(0, total - held), due: d, daysLeft: daysBetween(now, d.date), problems: p, ready: !p.some((x) => x.stops) };
 }

@@ -5,7 +5,7 @@ import { expect, test, vi } from "vitest";
 import { product } from "@config";
 import { states } from "@/engine/data/states";
 import type { StateId } from "@/engine/types";
-import { today, whole } from "@/product/moveouts";
+import { whole } from "@/product/moveouts";
 import { unshown } from "@/product/pictures";
 import { HOW, KIND, VERDICT } from "@/product/types";
 import { db } from "@/server/db";
@@ -152,7 +152,6 @@ test("the sample fills every state of the job", async () => {
   expect(all.filter((w) => !w.moveout.sent_on && w.statement.ready).map((w) => w.moveout.state).sort()).toEqual(["MN", "MT"]);
   expect(all.find((w) => w.moveout.state === "MT").statement.daysLeft).toBe(6);
   for (const m of moveouts) expect((await b.get(`/api/moveouts/${m.id}/statement`)).status).toBe(200);
-  expect(today()).toMatch(/^\d{4}-\d\d-\d\d$/);
 });
 
 test("small photos are in the statement too", async () => {
@@ -179,7 +178,7 @@ test.each(["gone", "damaged", "cut short"])("a saved photo that is %s is named i
   const p = await signUp(), m = await addMoveout(p), s = await addSpot(p, m, false);
   for (const [side, name] of [["before", "hall in.jpg"], ["after", "hall out.jpg"]] as const) { const f = upload(name, jpg()); f.set("side", side); await p.ok("POST", `/api/spots/${s}/photo`, f); }
   await addCharge(p, m, { spotId: s });
-  const lost = async () => (await unshown({ id: p.ws }, whole({ data: scoped(p.ws) }, m))).map((x) => [x.side, x.file]), hurt = (id: string) => { const f = getFile(p.ws, id); if (how === "gone") rmSync(f.path); else writeFileSync(f.path, how === "damaged" ? Buffer.alloc(f.bytes, 7) : jpg().subarray(0, 5000)); };
+  const lost = async () => (await unshown({ id: p.ws }, whole({ id: p.ws, data: scoped(p.ws) }, m))).map((x) => [x.side, x.file]), hurt = (id: string) => { const f = getFile(p.ws, id); if (how === "gone") rmSync(f.path); else writeFileSync(f.path, how === "damaged" ? Buffer.alloc(f.bytes, 7) : jpg().subarray(0, 5000)); };
   expect(await lost()).toEqual([]);
   expect(await words(p, m)).not.toContain("could not be shown");
   const row = scoped(p.ws).get<{ before_file: string; after_file: string }>("spot", s);
