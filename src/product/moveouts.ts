@@ -6,12 +6,12 @@ import { Oops } from "../server/errors.ts";
 import { deleteFile, fileInUse, readFile, saveFile } from "../server/files.ts";
 import { assertRoom } from "../server/plans.ts";
 import type { Scoped } from "../server/scoped.ts";
+import { today } from "../server/zone.ts";
 import { assertCanDelete, type Finished } from "./finished.ts";
+import { countFrom } from "./state-day.ts";
 import type { ChargeRow, How, Mark, MoveoutRow, NewCharge, NewMoveout, Sent, SpotRow, VersionRow } from "./types.ts";
 
 export type Place = { id: string; name: string; userId: string | null; userName: string; role: "owner" | "member"; data: Scoped; record: (action: string, subject?: string | null, before?: unknown, after?: unknown) => void };
-/** Today on the US east coast, so a countdown is never a day too generous. */
-export const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
 
 export const tenancyOf = (m: MoveoutRow): Tenancy => ({ state: m.state, ended: m.ended, left: m.left_on, address: m.address_on, asked: m.asked_on, depositCents: m.deposit_cents, paid: m.paid_on, ratePercent: m.rate_percent });
 export const chargeOf = (c: ChargeRow, s?: SpotRow): Charge => ({
@@ -36,12 +36,12 @@ export const wasSent = (m: MoveoutRow, made = m.created_at) => !!m.last_sent_at 
 export const mark = (m: MoveoutRow, made?: string): Finished => ({ finished_at: wasSent(m, made) ? m.last_sent_at : null });
 
 export type Whole = { moveout: MoveoutRow; spots: SpotRow[]; charges: ChargeRow[]; statement: Statement };
-export function whole(ws: Pick<Place, "data">, id: string): Whole {
+export function whole(ws: Pick<Place, "id" | "data">, id: string): Whole {
   const moveout = getMoveout(ws, id), where = { moveout_id: id };
   const spots = ws.data.list<SpotRow>("spot", { where }), charges = ws.data.list<ChargeRow>("charge", { where });
-  return { moveout, spots, charges, statement: sentOf(moveout)?.statement ?? work(moveout, spots, charges, today()) };
+  return { moveout, spots, charges, statement: sentOf(moveout)?.statement ?? work(moveout, spots, charges, today(ws), countFrom(ws, moveout.state)) };
 }
-const work = (m: MoveoutRow, spots: SpotRow[], charges: ChargeRow[], on: string) => statement(tenancyOf(m), charges.map((c) => chargeOf(c, spots.find((s) => s.id === c.spot_id))), on);
+const work = (m: MoveoutRow, spots: SpotRow[], charges: ChargeRow[], on: string, now = on) => statement(tenancyOf(m), charges.map((c) => chargeOf(c, spots.find((s) => s.id === c.spot_id))), on, now);
 
 const columns = (g: NewMoveout) => ({ home: g.home, tenant: g.tenant, mail_to: g.mailTo, state: g.state, ended: g.ended, left_on: g.left, address_on: g.addressOn, asked_on: states[g.state].needs === "asked" ? g.askedOn : null, deposit_cents: g.depositCents, paid_on: g.paidOn, rate_percent: g.state === "MD" ? g.ratePercent : null });
 export function addMoveout(ws: Place, given: NewMoveout): MoveoutRow {
@@ -129,7 +129,7 @@ export function approve(ws: Place, id: string, yes: boolean): ChargeRow {
   const { c, m } = chargeRow(ws, id);
   if (yes) {
     const s = c.spot_id ? ws.data.find<SpotRow>("spot", c.spot_id) : undefined;
-    const stop = statement(tenancyOf(m), [{ ...chargeOf(c, s), approved: true }], today()).problems.find((p) => p.stops && p.charge);
+    const stop = statement(tenancyOf(m), [{ ...chargeOf(c, s), approved: true }], today(ws)).problems.find((p) => p.stops && p.charge);
     if (stop) throw new Oops(409, stop.say, "not_ready");
   }
   const next = ws.data.update<ChargeRow>("charge", id, yes ? { approved_by: ws.userName, approved_at: new Date().toISOString() } : { approved_by: null, approved_at: null });
@@ -147,7 +147,7 @@ export async function setReceipt(ws: Place, id: string, file: File | { name: str
 /** Locks the statement as it stands and keeps a copy. Nothing is mailed: the landlord sends it. */
 export function markSent(ws: Place, id: string, on: string, how: How): MoveoutRow {
   const m = open(ws, id), { spots, charges } = whole(ws, id), s = work(m, spots, charges, on);
-  if (on > today()) throw new Oops(400, "The day you sent it can't be in the future.");
+  if (on > today(ws)) throw new Oops(400, "The day you sent it can't be in the future.");
   if (on < m.left_on) throw new Oops(400, "The day you sent it can't be before the tenant left.");
   if (!s.ready) throw new Oops(409, `Not ready to send. ${s.problems.find((p) => p.stops)!.say}`, "not_ready");
   const sent: Sent = { ...draft(ws, { moveout: m, spots, charges, statement: s }), on, how };

@@ -6,7 +6,8 @@ import { SpotForm } from "@/client/spot-forms";
 import { SendForm } from "@/client/statement-forms";
 import { states } from "@/engine/data/states";
 import { askOwner, canDelete } from "@/product/finished";
-import { mark, marksOf, today } from "@/product/moveouts";
+import { mark, marksOf } from "@/product/moveouts";
+import { today } from "@/server/zone";
 import { pageRow } from "@/product/page";
 import { cannotShow, unshown } from "@/product/pictures";
 import { SentBefore } from "@/product/sent-before";
@@ -50,7 +51,7 @@ export default async function Page({ params }: PageProps<"/app/moveouts/[id]">) 
           <p><a className="button second" href={`/api/moveouts/${id}/statement`} download>{locked ? "Download what you sent" : "Download the draft"}</a></p>
           {locked ? <><h3>Tenant&apos;s link</h3><p>They can read the statement, see the photos behind each charge, and agree or disagree.</p><ShareLink kind="moveout" id={id} link={getShare(ws, "moveout", id)} /><Do path={`/api/moveouts/${id}/send`} method="DELETE" confirm="Reopen it? The tenant's answers are cleared, and their link shows nothing until you send again. A copy of what you sent stays on this page, with the answers.">Reopen to correct</Do></>
             : stops ? <p className="wait"><b>{stops} {stops === 1 ? "thing" : "things"} to settle first.</b> Every charge needs your decision and approval.</p>
-              : <><h3>Send it</h3><p>{r.send}</p><p className="quiet">Nailhole doesn&apos;t mail anything. Download it, send it, then mark it here. That locks a copy.</p><SendForm moveout={id} today={today()} first={m.left_on} /></>}
+              : <><h3>Send it</h3><p>{r.send}</p><p className="quiet">Nailhole doesn&apos;t mail anything. Download it, send it, then mark it here. That locks a copy.</p><SendForm moveout={id} today={today(ws)} first={m.left_on} /></>}
           <details><summary>{r.name}&apos;s rule</summary><p>{r.days} {r.weekdays ? "weekdays" : "days"} from the day {r.startWords}.</p><p>If you miss it: {r.missed}</p><ul>{r.also.map((x) => <li key={x}>{x}</li>)}</ul><p><a href={r.source.url} target="_blank" rel="noreferrer">{cite(r.source)}</a>. This isn&apos;t legal advice.</p></details>
           <SentBefore ws={ws} id={id} />
         </aside>

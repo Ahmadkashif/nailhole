@@ -29,13 +29,13 @@ async function twice() {
   const o = await signUp(), member = await join(o), m = await addMoveout(o), s = await addSpot(o, m), c = await addCharge(o, m, { spotId: s }, false);
   const first = await receipt(o, c, "first.pdf"); await o.ok("PUT", `/api/charges/${c}`, { approved: true });
   await send(o, m, "2026-12-05");
-  const paper = [await drawn(o, `/api/moveouts/${m}/statement`)], photos = [(whole({ data: scoped(o.ws) }, m)).spots[0]!.after_file!];
+  const paper = [await drawn(o, `/api/moveouts/${m}/statement`)], photos = [(whole({ id: o.ws, data: scoped(o.ws) }, m)).spots[0]!.after_file!];
   await new Browser().ok("POST", `/api/shared/${await share(o, m)}`, { charge: c, say: "dispute", note: "It was there before." });
   await reopen(member, m);
   await replace(member, s, "desk-out"); const second = await receipt(member, c, "second.pdf");
   await member.ok("PATCH", `/api/charges/${c}`, charge({ spotId: s, costCents: 5000 })); await member.ok("PUT", `/api/charges/${c}`, { approved: true });
   await send(member, m, "2026-12-06");
-  paper.push(await drawn(o, `/api/moveouts/${m}/statement`)); photos.push((whole({ data: scoped(o.ws) }, m)).spots[0]!.after_file!);
+  paper.push(await drawn(o, `/api/moveouts/${m}/statement`)); photos.push((whole({ id: o.ws, data: scoped(o.ws) }, m)).spots[0]!.after_file!);
   await reopen(member, m);
   await replace(member, s, "sofa-out"); await receipt(member, c, "third.pdf");
   return { o, member, m, s, c, paper, photos, receipts: [first, second] };
@@ -54,7 +54,7 @@ test("each sent version keeps its photos and receipts, and prints again exactly 
 });
 
 test("only an owner can delete a kept version, and the other one stays whole", async () => {
-  const { o, member, m, s, paper, photos, receipts } = await twice(), [b, a] = old(o, m), before = whole({ data: scoped(o.ws) }, m).spots[0]!.before_file!;
+  const { o, member, m, s, paper, photos, receipts } = await twice(), [b, a] = old(o, m), before = whole({ id: o.ws, data: scoped(o.ws) }, m).spots[0]!.before_file!;
   const no = await member.call("DELETE", `/api/versions/${a!.id}`);
   expect([no.status, (await no.json()).error]).toEqual([403, `This is the proof of what was sent. Only an owner can delete it. Ask ${o.email.split("@")[0]}.`]);
   await o.ok("DELETE", `/api/versions/${a!.id}`);
@@ -98,10 +98,10 @@ test("a statement reopened before copies were kept is listed without a copy", as
 
 test("a photo is checked when it is added, and again only when its file changes", async () => {
   const o = await signUp(), m = await addMoveout(o), s = await addSpot(o, m); await addCharge(o, m, { spotId: s });
-  const ws = { id: o.ws }, look = async () => (await pictures.unshown(ws, whole({ data: scoped(o.ws) }, m))).length, open = vi.spyOn(PDFDocument, "create");
+  const ws = { id: o.ws }, look = async () => (await pictures.unshown(ws, whole({ id: o.ws, data: scoped(o.ws) }, m))).length, open = vi.spyOn(PDFDocument, "create");
   expect(await look()).toBe(0); expect(open).toHaveBeenCalledTimes(0);
   expect(await look()).toBe(0); expect(open).toHaveBeenCalledTimes(0);
-  const f = getFile(o.ws, whole({ data: scoped(o.ws) }, m).spots[0]!.after_file!), good = readFileSync(f.path);
+  const f = getFile(o.ws, whole({ id: o.ws, data: scoped(o.ws) }, m).spots[0]!.after_file!), good = readFileSync(f.path);
   writeFileSync(f.path, good.subarray(0, 5000)); expect(await look()).toBe(1); expect(await look()).toBe(1); expect(open).toHaveBeenCalledTimes(1);
   writeFileSync(f.path, good); expect(await look()).toBe(0);
   rmSync(f.path); expect(await look()).toBe(1); open.mockRestore();

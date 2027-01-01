@@ -4,14 +4,15 @@ import { TryIt } from "@/client/try-it";
 import { Wear } from "@/client/wear";
 import { states } from "@/engine/data/states";
 import { order } from "@/product/hero";
-import { today } from "@/product/moveouts";
+import { today } from "@/server/zone";
 import helper from "@/shots/tenant.png";
 import paper from "@/shots/statement.png";
 import Image from "next/image";
 export default function Page() {
+  const eastern = today({ id: "" }); // A visitor has no workspace, so no zone of their own.
   return (
     <>
-      <section className="hero"><div className="say"><h1>Take the right amount from the deposit, and show why</h1><p>Compare move-in and move-out photos, decide what is damage and what is wear, and send the statement before your state&apos;s deadline.</p><p className="go"><Link className="button" href="/sign-up">Settle your first deposit free</Link><Start>Look round a sample</Start></p></div><TryIt left={today()} /></section>
+      <section className="hero"><div className="say"><h1>Take the right amount from the deposit, and show why</h1><p>Compare move-in and move-out photos, decide what is damage and what is wear, and send the statement before your state&apos;s deadline.</p><p className="go"><Link className="button" href="/sign-up">Settle your first deposit free</Link><Start>Look round a sample</Start></p></div><TryIt left={eastern} /></section>
       <section className="clock"><div><h2>The clock starts when they leave</h2><p>Miss the date and in five of these nine states you lose the right to take money for damage, even when it is real. We count from the day your state counts from.</p><p><Link href="/states">Read each state&apos;s rule</Link></p></div>
         <ol>{order.map((k) => <li key={k}><Link href={`/states#${k}`}><span>{states[k].name}</span><i style={{ width: `${(states[k].days / 45) * 100}%` }} /><b>{states[k].days}{states[k].weekdays ? " weekdays" : " days"}</b></Link></li>)}</ol></section>
       <section className="aged"><h2>An old carpet isn&apos;t worth a new one</h2><p>Charging full price for something half used up is an easy charge to fight. When you replace, we take off the use it already had and write the sum on the statement.</p><Wear /></section>

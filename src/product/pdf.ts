@@ -2,7 +2,8 @@
 import { PDFDocument, type PDFFont, type PDFImage, rgb, StandardFonts } from "pdf-lib";
 import { states } from "../engine/data/states.ts";
 import { interest } from "../engine/statement.ts";
-import { ruleOf, today } from "./moveouts.ts";
+import { today } from "../server/zone.ts";
+import { ruleOf } from "./moveouts.ts";
 import { cannotShow, picture } from "./pictures.ts";
 import { HOW, KIND, type Sent } from "./types.ts";
 import { money, niceDate } from "./words.ts";
@@ -40,7 +41,7 @@ export async function statementPdf(ws: { id: string }, s: Omit<Sent, "on" | "how
   for (const [a, b] of [["From", s.from], ["To", [s.tenant, s.mailTo].filter(Boolean).join(", ")], ["Home", `${s.home}, ${r.name}`], ["Tenancy ended", niceDate(s.tenancy.ended)], ["Home given back", niceDate(s.tenancy.left)]] as const) { room(20); page.drawText(a, { x: M, y: y - 11, size: 10.5, font: bold, color: soft }); text(b, { x: M + 110 }); }
   rule();
   sum("Deposit held", st.depositCents);
-  const i = interest(s.tenancy, s.on ?? today());
+  const i = interest(s.tenancy, s.on ?? today(ws));
   if (st.interestCents) sum(`Interest, ${i?.percent ?? ""}% a year for ${i?.months ?? ""} months`, st.interestCents);
   sum("Charges below", 0 - st.lines.reduce((n, l) => n + l.cents, 0));
   y -= 2; sum(st.owedCents ? "Still owed by tenant" : "Refund to tenant", st.owedCents || st.refundCents, bold, 14);
