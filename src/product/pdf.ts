@@ -18,7 +18,7 @@ export function plain(font: PDFFont, text: string): string {
 
 export async function statementPdf(ws: { id: string }, s: Omit<Sent, "on" | "how"> & Partial<Pick<Sent, "on" | "how">>): Promise<Uint8Array<ArrayBuffer>> {
   const pdf = await PDFDocument.create(), normal = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold), r = states[s.tenancy.state], st = s.statement;
-  pdf.setTitle(`Security deposit statement, ${s.home}`); pdf.setCreator("Nailhole"); pdf.setProducer("Nailhole"); pdf.setLanguage("en-US");
+  pdf.setTitle(`Security deposit statement, ${s.home}`); pdf.setLanguage("en-US");
   let page = pdf.addPage([W, H]), y = H - M;
   const room = (h: number) => { if (y - h < M + 14) { page = pdf.addPage([W, H]); y = H - M; } };
   const wrap = (t: string, font: PDFFont, size: number, width: number) => {

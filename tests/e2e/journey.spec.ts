@@ -2,7 +2,7 @@ import { readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import hero from "../../src/product/hero.json" with { type: "json" };
-import { checkPage, lastMail, linkIn, newEmail, openMenu, password, signIn, signUp } from "./helpers";
+import { checkPage, lastMail, linkIn, newEmail, openMenu, password, quietLink, signIn, signUp } from "./helpers";
 
 const pic = (n: string) => path.join("src/product/sample", `${n}.jpg`);
 // The same day that the app counts from, also in the hours when it is already tomorrow in London.
@@ -94,7 +94,7 @@ test("a landlord settles a deposit, and the tenant answers from their link", asy
   expect((await tenant.goto(url))!.headers()["x-robots-tag"]).toContain("noindex");
   await expect(tenant.getByRole("heading", { name: "Your deposit for 5 Example Pine Road" })).toBeVisible();
   await expect(tenant.getByRole("img", { name: /at move-out/ })).toBeVisible();
-  await checkPage(tenant);
+  await checkPage(tenant); await quietLink(tenant.request, url);
   await tenant.getByRole("button", { name: "Agree" }).first().click();
   await expect(tenant.getByText("You agreed.")).toBeVisible();
   await tenant.getByText("I disagree").last().click();
@@ -108,6 +108,7 @@ test("a landlord settles a deposit, and the tenant answers from their link", asy
   await page.getByRole("button", { name: "Reopen to correct" }).click();
   await page.getByRole("button", { name: /^Yes/ }).click();
   await expect(page.getByText("Change the details")).toBeVisible();
+  await tenant.goto(url); await expect(tenant.getByRole("heading", { name: "Nothing to show yet" })).toBeVisible(); await checkPage(tenant); await quietLink(tenant.request, url);
   await expect(page.getByRole("heading", { name: "Sent before" })).toBeVisible(); await expect(page.getByText("The tenant disagreed: I paid that on the 1st.")).toBeVisible();
   const again = page.waitForEvent("download"); await page.getByRole("link", { name: /^Download what you sent on/ }).click(); expect((await again).suggestedFilename()).toMatch(/sent \d{4}-\d\d-\d\d\.pdf$/);
   await checkPage(page);
