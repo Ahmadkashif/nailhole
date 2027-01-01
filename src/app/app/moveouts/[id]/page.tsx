@@ -9,6 +9,7 @@ import { askOwner, canDelete } from "@/product/finished";
 import { mark, marksOf, today } from "@/product/moveouts";
 import { pageRow } from "@/product/page";
 import { cannotShow, unshown } from "@/product/pictures";
+import { SentBefore } from "@/product/sent-before";
 import { type Answers, HOW, KIND } from "@/product/types";
 import { cite, daysLeft, money, niceDate } from "@/product/words";
 import { getShare } from "@/server/share";
@@ -47,10 +48,11 @@ export default async function Page({ params }: PageProps<"/app/moveouts/[id]">) 
         <aside aria-label="Statement"><h2>Statement</h2><Sum s={s} />
           {files > 0 && <p className="strip" role="note">{files === 1 ? "1 photo can't be shown in the statement." : `${files} photos can't be shown in the statement.`} The paper will say so where the photo belongs. Look at the charges, and add {files === 1 ? "it" : "them"} again before you send this.</p>}
           <p><a className="button second" href={`/api/moveouts/${id}/statement`} download>{locked ? "Download what you sent" : "Download the draft"}</a></p>
-          {locked ? <><h3>Tenant&apos;s link</h3><p>They can read the statement, see the photos behind each charge, and agree or disagree.</p><ShareLink kind="moveout" id={id} link={getShare(ws, "moveout", id)} /><Do path={`/api/moveouts/${id}/send`} method="DELETE" confirm="Reopen it? The tenant's answers are cleared, and their link shows nothing until you send again. The history keeps both.">Reopen to correct</Do></>
+          {locked ? <><h3>Tenant&apos;s link</h3><p>They can read the statement, see the photos behind each charge, and agree or disagree.</p><ShareLink kind="moveout" id={id} link={getShare(ws, "moveout", id)} /><Do path={`/api/moveouts/${id}/send`} method="DELETE" confirm="Reopen it? The tenant's answers are cleared, and their link shows nothing until you send again. A copy of what you sent stays on this page, with the answers.">Reopen to correct</Do></>
             : stops ? <p className="wait"><b>{stops} {stops === 1 ? "thing" : "things"} to settle first.</b> Every charge needs your decision and approval.</p>
               : <><h3>Send it</h3><p>{r.send}</p><p className="quiet">Nailhole doesn&apos;t mail anything. Download it, send it, then mark it here. That locks a copy.</p><SendForm moveout={id} today={today()} first={m.left_on} /></>}
           <details><summary>{r.name}&apos;s rule</summary><p>{r.days} {r.weekdays ? "weekdays" : "days"} from the day {r.startWords}.</p><p>If you miss it: {r.missed}</p><ul>{r.also.map((x) => <li key={x}>{x}</li>)}</ul><p><a href={r.source.url} target="_blank" rel="noreferrer">{cite(r.source)}</a>. This isn&apos;t legal advice.</p></details>
+          <SentBefore ws={ws} id={id} />
         </aside>
       </div>
     </>

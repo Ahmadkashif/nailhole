@@ -10,6 +10,6 @@ export default async function Page({ params }: PageProps<"/app/moveouts/[id]/edi
   const { id } = await params, { ws, w } = await pageRow(id);
   if (w.moveout.sent_on) redirect(`/app/moveouts/${id}`);
   return <><p className="crumb"><a href={`/app/moveouts/${id}`}>{w.moveout.home}</a></p><h1>Change the details</h1><MoveoutForm old={w.moveout} today={today()} /><section className="danger"><h2>Delete this move-out</h2>{canDelete(ws, mark(w.moveout))
-    ? <><p>Its photos, charges and receipts go too. {wasSent(w.moveout) && "Its statement was sent once, and these are your proof of what was in it. "}This can&apos;t be undone.</p><Do path={`/api/moveouts/${id}`} method="DELETE" confirm="Delete it all?" then="/app">Delete</Do></>
+    ? <><p>Its photos, charges and receipts go too. {wasSent(w.moveout) && "Its statement was sent once, and these are your proof of what was in it. The kept copies go too. "}This can&apos;t be undone.</p><Do path={`/api/moveouts/${id}`} method="DELETE" confirm="Delete it all?" then="/app">Delete</Do></>
     : <p>Its statement was sent once. {askOwner(ws)}</p>}</section></>;
 }

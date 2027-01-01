@@ -21,7 +21,7 @@ export function SpotForm({ moveout, rooms }: { moveout: string; rooms: string[] 
       <div className="two"><Field label="Room" name="room" list={list} maxLength={80} /><Field label="Spot, such as wall by the window" name="name" maxLength={120} /></div>
       <datalist id={list}>{[...new Set([...rooms, "Living room", "Kitchen", "Bathroom", "Bedroom", "Hall"])].map((r) => <option key={r} value={r} />)}</datalist>
       <div className="two"><Pick label="Move-in photo" name="before" /><Pick label="Move-out photo" name="after" required /></div>
-      <p className="quiet">Stand in about the same place for both. The photos are made smaller on your device before they are sent.</p>
+      <p className="quiet">Stand in about the same place for both. A very large photo is made smaller, to 1,600 pixels on its longer side. For small damage, take the photo from close by.</p>
     </Form>
   );
 }

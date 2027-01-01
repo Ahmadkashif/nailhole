@@ -7,6 +7,8 @@ export type MoveoutRow = {
   id: string; home: string; tenant: string; mail_to: string; state: StateId; ended: string; left_on: string; address_on: string | null; asked_on: string | null;
   deposit_cents: number; paid_on: string | null; rate_percent: number | null; sent_on: string | null; sent_how: How | null; sent: string | null; /** Stays after a reopening. */ last_sent_at: string | null; answers: string | null; answered_at: string | null; created_at: string; updated_at: string;
 };
+/** A statement that was sent and reopened. `sent` is empty when no copy was kept, or when an owner deleted it. */
+export type VersionRow = { id: string; moveout_id: string; sent_on: string; sent_how: How; charges_cents: number | null; refund_cents: number | null; sent: string | null; answers: string | null; answered_at: string | null; removed_by: string | null; removed_at: string | null; created_at: string };
 export type Mark = { x: number; y: number; w: number; h: number; said?: "same" | "charged" };
 export type SpotRow = { id: string; moveout_id: string; room: string; name: string; before_file: string | null; after_file: string | null; marks: string | null; fit: string | null; created_at: string };
 export type ChargeRow = {
@@ -14,7 +16,7 @@ export type ChargeRow = {
   set_cents: number | null; reason: string; receipt_file: string | null; notice_given: number; approved_by: string | null; approved_at: string | null; created_at: string;
 };
 /** What went out, kept as it was that day. */
-export type Sent = { tenancy: Tenancy; statement: Statement; charges: Charge[]; photos: Record<string, { before: string | null; after: string | null; receipt: string | null }>; home: string; tenant: string; mailTo: string; from: string; on: string; how: How };
+export type Sent = { tenancy: Tenancy; statement: Statement; charges: Charge[]; photos: Record<string, { before: string | null; after: string | null; receipt: string | null }>; home: string; tenant: string; mailTo: string; from: string; /** The rule as it was printed. */ rule?: string; on: string; how: How };
 export type Answers = Record<string, { say: "agree" | "dispute"; note: string }>;
 
 import { type How, HOW, KIND, VERDICT } from "./choices.ts";

@@ -2,7 +2,7 @@
 import { PDFDocument, type PDFFont, type PDFImage, rgb, StandardFonts } from "pdf-lib";
 import { states } from "../engine/data/states.ts";
 import { interest } from "../engine/statement.ts";
-import { today } from "./moveouts.ts";
+import { ruleOf, today } from "./moveouts.ts";
 import { cannotShow, picture } from "./pictures.ts";
 import { HOW, KIND, type Sent } from "./types.ts";
 import { money, niceDate } from "./words.ts";
@@ -68,7 +68,7 @@ export async function statementPdf(ws: { id: string }, s: Omit<Sent, "on" | "how
     rule();
   }
   room(80); text("The rule", { size: 12, font: bold });
-  text(`${r.cite}. ${r.days} ${r.weekdays ? "weekdays" : "days"} from the day ${r.startWords}. ${r.source.url}`, { size: 9, c: soft });
+  text(s.rule ?? ruleOf(s.tenancy.state), { size: 9, c: soft });
   text("If you disagree with a charge, reply in writing and say which one and why.", { size: 9.5 });
   const pages = pdf.getPages(); pages.forEach((p, n) => p.drawText(plain(normal, `${s.on ? "" : "DRAFT. "}${s.home.slice(0, 60)}. Page ${n + 1} of ${pages.length}`), { x: M, y: 30, size: 8, font: normal, color: soft }));
   return new Uint8Array(await pdf.save());

@@ -10,7 +10,7 @@ import { workspacesOf } from "@/server/workspace";
 
 export const metadata: Metadata = { title: "Workspace" };
 
-const names: Record<string, string> = { "move-outs": "Move-outs added in the past year", members: "People, with invitations", storageMb: "Photos and receipts, in MB" };
+const names: Record<string, string> = { "move-outs": "Move-outs added in the past year", members: "People, with invitations", storageMb: "Photos and receipts, with those in kept copies, in MB" };
 type Person = { id: string; userId: string; name: string; email: string; role: string };
 type Invitation = { id: string; email: string; role: string };
 

@@ -5,7 +5,8 @@ import hero from "../../src/product/hero.json" with { type: "json" };
 import { checkPage, lastMail, linkIn, newEmail, openMenu, password, signIn, signUp } from "./helpers";
 
 const pic = (n: string) => path.join("src/product/sample", `${n}.jpg`);
-const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+// The same day that the app counts from, also in the hours when it is already tomorrow in London.
+const day = (n: number) => { const d = new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date())}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const errorsOn = (page: Page) => { const all: string[] = []; page.on("pageerror", (e) => all.push(e.message)); page.on("console", (m) => { if (m.type() === "error") all.push(m.text()); }); return all; };
 async function addHome(page: Page, state = "Pennsylvania") {
   await page.goto("/app/moveouts/new");
@@ -107,6 +108,9 @@ test("a landlord settles a deposit, and the tenant answers from their link", asy
   await page.getByRole("button", { name: "Reopen to correct" }).click();
   await page.getByRole("button", { name: /^Yes/ }).click();
   await expect(page.getByText("Change the details")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sent before" })).toBeVisible(); await expect(page.getByText("The tenant disagreed: I paid that on the 1st.")).toBeVisible();
+  const again = page.waitForEvent("download"); await page.getByRole("link", { name: /^Download what you sent on/ }).click(); expect((await again).suggestedFilename()).toMatch(/sent \d{4}-\d\d-\d\d\.pdf$/);
+  await checkPage(page);
   await tenant.reload(); await expect(tenant.getByRole("heading", { name: "Nothing to show yet" })).toBeVisible();
   await other.close();
   await page.goto("/app/history"); await expect(page.getByText("reopened a statement")).toBeVisible();
@@ -233,10 +237,14 @@ test("a member can correct a reopened statement, and only an owner can delete it
   await theirs.getByRole("button", { name: "Reopen to correct" }).click(); await theirs.getByRole("button", { name: /^Yes/ }).click();
   await expect(theirs.getByText("This was sent once. Only an owner can delete it. Ask Owner.")).toBeVisible();
   await expect(theirs.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0); await checkPage(theirs);
+  await expect(theirs.getByRole("link", { name: /^Download what you sent on/ })).toBeVisible(); await expect(theirs.getByRole("button", { name: "Delete this copy" })).toHaveCount(0);
   await theirs.goto(`/app/moveouts/${id}/spots/${spot.id}`); await expect(theirs.getByText("Only an owner can delete it. Ask Owner.")).toBeVisible(); await checkPage(theirs);
   await theirs.goto(`/app/moveouts/${id}/edit`); await expect(theirs.getByText("Its statement was sent once. Only an owner can delete it. Ask Owner.")).toBeVisible();
   await expect(theirs.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0); await checkPage(theirs); await other.close();
 
+  await page.goto(`/app/moveouts/${id}`); await page.getByRole("button", { name: "Delete this copy" }).click();
+  await expect(page.getByText("It is your proof of what you sent on", { exact: false })).toBeVisible(); await checkPage(page);
+  await page.getByRole("button", { name: "Yes, delete this copy" }).click(); await expect(page.getByText("Owner deleted this copy on")).toBeVisible();
   await page.goto(`/app/moveouts/${id}/edit`); await expect(page.getByText("these are your proof of what was in it")).toBeVisible(); await checkPage(page);
   await page.getByRole("button", { name: "Delete", exact: true }).click(); await page.getByRole("button", { name: /^Yes/ }).click();
   await expect(page.getByRole("heading", { name: "Add your first move-out" })).toBeVisible();
