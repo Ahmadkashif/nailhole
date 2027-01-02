@@ -25,6 +25,7 @@ export function SpotCheck({ id, moveout, state, room, name, before, after, first
     <div className="spot">
       <div><Pair before={before} after={after} fit={fit} alt={`${room}, ${name}`} pick={locked ? undefined : (i) => { setOn(i); setAdding(false); }} marks={(marks ?? []).map((m, i) => ({ ...m, label: `Mark ${i + 1}${m.said ? `, ${m.said === "same" ? "no charge" : "charged"}` : ", not decided"}`, tone: m.said ?? "open", on: on === i }))} />
         {!locked && before && after && <p><button type="button" disabled={busy} onClick={run}>{marks ? "Check again" : "Find what changed"}</button></p>}
+        {!locked && !marks && <p><button type="button" className="second" disabled={busy} onClick={async () => { try { await save([]); setSay("Saved. You found nothing new here."); } catch (e) { setSay((e as Error).message); } }}>I looked, and nothing is new</button></p>}
         <p role="status">{say}</p></div>
       {!locked && <div className="decide">
         {on === null && !adding && <><h2>{marks?.length ? "Tap a mark, or add your own" : "See something?"}</h2><p>The check only points. You decide what is damage, what is normal wear, and what was there before.</p><button type="button" className="second" onClick={() => setAdding(true)}>Add a charge for this spot</button></>}

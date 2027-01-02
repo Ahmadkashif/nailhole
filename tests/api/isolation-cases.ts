@@ -17,7 +17,7 @@ export const cases: Record<string, { make: (p: Person) => Promise<string>; chang
   "/api/moveouts/[id]": { make: async (p) => `/api/moveouts/${await mine(p)}`, change: moveout({ home: "stolen" }) },
   "/api/moveouts/[id]/spots": { make: async (p) => `/api/moveouts/${await mine(p)}/spots`, change: { room: "x", name: "x" } },
   "/api/moveouts/[id]/charges": { make: async (p) => `/api/moveouts/${await mine(p)}/charges`, change: charge() },
-  "/api/moveouts/[id]/send": { make: async (p) => `/api/moveouts/${await mine(p)}/send`, change: { on: "2026-12-05", how: "first" } },
+  "/api/moveouts/[id]/send": { make: async (p) => `/api/moveouts/${await mine(p)}/send`, change: { on: "2026-12-05", how: "first", sure: true } },
   "/api/moveouts/[id]/statement": { make: async (p) => `/api/moveouts/${await mine(p)}/statement` },
   "/api/versions/[id]": { make: async (p) => { const { m } = await sent(p, { home: "SECRET-A" }); await p.ok("DELETE", `/api/moveouts/${m}/send`); return `/api/versions/${versions(p.ws, m)[0].id}`; } },
   "/api/spots/[id]": { make: async (p) => `/api/spots/${await addSpot(p, await mine(p), false)}`, change: { name: "stolen" } },

@@ -1,23 +1,29 @@
 // Everything a member can do with a move-out. Routes and the sample both go through here.
 import { addDays } from "../engine/dates.ts";
 import { states } from "../engine/data/states.ts";
-import { statement, type Statement } from "../engine/statement.ts";
-import type { Charge, Tenancy } from "../engine/types.ts";
+import { dateKey, statement, type Statement } from "../engine/statement.ts";
+import type { Charge, Spot, Tenancy } from "../engine/types.ts";
 import { Oops } from "../server/errors.ts";
-import { deleteFile, fileInUse, readFile, saveFile } from "../server/files.ts";
+import { deleteFile, fileInUse, listFiles, readFile, saveFile } from "../server/files.ts";
 import { assertRoom } from "../server/plans.ts";
 import type { Scoped } from "../server/scoped.ts";
-import { today } from "../server/zone.ts";
+import { dayOf, today } from "../server/zone.ts";
 import { assertCanDelete, type Finished } from "./finished.ts";
 import { countFrom } from "./state-day.ts";
 import type { ChargeRow, How, Mark, MoveoutRow, NewCharge, NewMoveout, Sent, SpotRow, VersionRow } from "./types.ts";
 
 export type Place = { id: string; name: string; userId: string | null; userName: string; role: "owner" | "member"; data: Scoped; record: (action: string, subject?: string | null, before?: unknown, after?: unknown) => void };
 
-export const tenancyOf = (m: MoveoutRow): Tenancy => ({ state: m.state, ended: m.ended, left: m.left_on, address: m.address_on, asked: m.asked_on, depositCents: m.deposit_cents, paid: m.paid_on, ratePercent: m.rate_percent });
-export const chargeOf = (c: ChargeRow, s?: SpotRow): Charge => ({
+export const tenancyOf = (m: MoveoutRow): Tenancy => ({ state: m.state, ended: m.ended, left: m.left_on, address: m.address_on, asked: m.asked_on, depositCents: m.deposit_cents, paid: m.paid_on, rates: m.rates ? (JSON.parse(m.rates) as Record<string, number>) : null, interestCents: m.interest_cents, sure: m.dates_ok, hasAddress: !!m.mail_to });
+/** What the files of a spot say: whether both photos are the same picture, and the day the move-out photo came in. */
+type Facts = Map<string, { samePhoto: boolean; photoOn: string | null }>;
+function facts(ws: Pick<Place, "id">, spots: SpotRow[]): Facts {
+  const files = new Map(listFiles(ws.id).map((f) => [f.id, f]));
+  return new Map(spots.map((s) => { const a = files.get(s.before_file ?? ""), b = files.get(s.after_file ?? ""); return [s.id, { samePhoto: !!a && !!b && a.sha256 === b.sha256, photoOn: b ? dayOf(ws, b.created_at) : null }]; }));
+}
+export const chargeOf = (c: ChargeRow, s?: SpotRow, f?: Facts): Charge => ({
   id: c.id, kind: c.kind, where: c.room, what: c.what, verdict: c.kind === "damage" ? c.verdict : null, costCents: c.cost_cents, work: c.kind === "damage" ? c.work : "repair", lifeMonths: c.life_months, ageMonths: c.age_months,
-  setCents: c.set_cents, reason: c.reason, before: Number(!!s?.before_file), after: Number(!!s?.after_file), receipts: Number(!!c.receipt_file), noticeGiven: !!c.notice_given, approved: !!c.approved_at,
+  setCents: c.set_cents, reason: c.reason, before: Number(!!s?.before_file), after: Number(!!s?.after_file), receipts: Number(!!c.receipt_file), noticeGiven: !!c.notice_given, beyond: !!c.beyond, spot: c.spot_id, ...f?.get(c.spot_id ?? ""), approved: !!c.approved_at,
 });
 export const marksOf = (s: SpotRow) => (s.marks ? (JSON.parse(s.marks) as Mark[]) : null);
 export const fitOf = (s: SpotRow) => (s.fit ? (JSON.parse(s.fit) as number[]) : null);
@@ -40,11 +46,13 @@ export type Whole = { moveout: MoveoutRow; spots: SpotRow[]; charges: ChargeRow[
 export function whole(ws: Pick<Place, "id" | "data">, id: string): Whole {
   const moveout = getMoveout(ws, id), where = { moveout_id: id };
   const spots = ws.data.list<SpotRow>("spot", { where }), charges = ws.data.list<ChargeRow>("charge", { where });
-  return { moveout, spots, charges, statement: sentOf(moveout)?.statement ?? work(moveout, spots, charges, today(ws), countFrom(ws, moveout.state)) };
+  return { moveout, spots, charges, statement: sentOf(moveout)?.statement ?? work(ws, moveout, spots, charges, today(ws), countFrom(ws, moveout.state)) };
 }
-const work = (m: MoveoutRow, spots: SpotRow[], charges: ChargeRow[], on: string, now = on) => statement(tenancyOf(m), charges.map((c) => chargeOf(c, spots.find((s) => s.id === c.spot_id))), on, now);
+const seen = (s: SpotRow): Spot => { const k = marksOf(s); return { id: s.id, name: `${s.room}: ${s.name}`, open: k ? k.filter((x) => !x.said).length : null, charged: !!k?.some((x) => x.said === "charged") }; };
+const work = (ws: Pick<Place, "id">, m: MoveoutRow, spots: SpotRow[], charges: ChargeRow[], on: string, now = on) => { const f = facts(ws, spots); return statement(tenancyOf(m), charges.map((c) => chargeOf(c, spots.find((s) => s.id === c.spot_id), f)), on, now, spots.map(seen)); };
 
-const columns = (g: NewMoveout) => ({ home: g.home, tenant: g.tenant, mail_to: g.mailTo, state: g.state, ended: g.ended, left_on: g.left, address_on: g.addressOn, asked_on: states[g.state].needs === "asked" ? g.askedOn : null, deposit_cents: g.depositCents, paid_on: g.paidOn, rate_percent: g.state === "MD" ? g.ratePercent : null });
+const columns = (g: NewMoveout) => ({ home: g.home, tenant: g.tenant, mail_to: g.mailTo, state: g.state, ended: g.ended, left_on: g.left, address_on: g.addressOn, asked_on: states[g.state].needs === "asked" ? g.askedOn : null, deposit_cents: g.depositCents, paid_on: g.paidOn, rates: g.state === "MD" && g.rates && Object.keys(g.rates).length ? JSON.stringify(g.rates) : null, interest_cents: ["IA", "MD", "PA"].includes(g.state) ? g.interestCents : null,
+  dates_ok: g.datesRight ? dateKey({ ended: g.ended, left: g.left, address: g.addressOn, asked: states[g.state].needs === "asked" ? g.askedOn : null }) : null });
 export function addMoveout(ws: Place, given: NewMoveout): MoveoutRow {
   assertRoom(ws.id, "move-outs");
   const m = ws.data.insert<MoveoutRow>("moveout", columns(given));
@@ -111,7 +119,7 @@ function fields(ws: Place, moveoutId: string, g: NewCharge) {
   if (g.spotId && ws.data.get<SpotRow>("spot", g.spotId, "That spot").moveout_id !== moveoutId) throw new Oops(400, "That spot belongs to another move-out.");
   const damage = g.kind === "damage", replace = damage && g.work === "replace";
   // Any change needs a fresh approval: the person approves what they last read.
-  return { kind: g.kind, spot_id: g.spotId, room: g.room, what: g.what, verdict: damage ? g.verdict : null, cost_cents: g.costCents, work: replace ? "replace" : "repair", life_months: replace ? g.lifeMonths : null, age_months: replace ? g.ageMonths : null, set_cents: g.setCents, reason: g.reason, notice_given: g.kind === "cleaning" && g.noticeGiven, approved_by: null, approved_at: null };
+  return { kind: g.kind, spot_id: g.spotId, room: g.room, what: g.what, verdict: damage ? g.verdict : null, cost_cents: g.costCents, work: replace ? "replace" : "repair", life_months: replace ? g.lifeMonths : null, age_months: replace ? g.ageMonths : null, set_cents: g.setCents, reason: g.reason, notice_given: g.kind === "cleaning" && g.noticeGiven, beyond: (g.kind === "cleaning" || g.kind === "other") && g.beyond, approved_by: null, approved_at: null };
 }
 export function addCharge(ws: Place, moveoutId: string, given: NewCharge): ChargeRow {
   const m = open(ws, moveoutId);
@@ -146,13 +154,14 @@ export async function setReceipt(ws: Place, id: string, file: File | { name: str
 }
 
 /** Locks the statement as it stands and keeps a copy. Nothing is mailed: the landlord sends it. */
-export function markSent(ws: Place, id: string, on: string, how: How): MoveoutRow {
-  const m = open(ws, id), { spots, charges } = whole(ws, id), s = work(m, spots, charges, on);
+export function markSent(ws: Place, id: string, on: string, how: How, sure = false, marked = today(ws)): MoveoutRow {
+  const m = open(ws, id), { spots, charges } = whole(ws, id), s = work(ws, m, spots, charges, on);
   if (on > today(ws)) throw new Oops(400, "The day you sent it can't be in the future.");
   // After a move to a zone further west, the day the tenant left can be tomorrow here. Today is then taken. Further ahead it was typed in, and the order holds.
   if (on < m.left_on && !(on === today(ws) && m.left_on <= addDays(on, 1))) throw new Oops(400, "The day you sent it can't be before the tenant left.");
   if (!s.ready) throw new Oops(409, `Not ready to send. ${s.problems.find((p) => p.stops)!.say}`, "not_ready");
-  const sent: Sent = { ...draft(ws, { moveout: m, spots, charges, statement: s }), on, how };
+  if (!sure && on <= s.due.date && today(ws) > s.due.date) throw new Oops(409, "The deadline has passed, and the day you typed is before it. If it really went out that day, tick the box. Keep the proof.", "sure");
+  const sent: Sent = { ...draft(ws, { moveout: m, spots, charges, statement: s }), on, how, marked };
   const next = ws.data.update<MoveoutRow>("moveout", id, { sent_on: on, sent_how: how, sent, answers: null, answered_at: null });
   ws.record("statement.sent", m.home, undefined, { on, how, kept: s.keptCents, refund: s.refundCents });
   return next;

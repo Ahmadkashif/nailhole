@@ -63,6 +63,8 @@ test("a landlord settles a deposit, and the tenant answers from their link", asy
   await page.getByRole("button", { name: /^Mark 2,/ }).click();
   await page.getByRole("button", { name: "Leave it out" }).click();
   await expect(page.getByText("Mark 2: no charge.")).toBeVisible();
+  // Every mark needs an answer before the statement can go out.
+  for (let n = await page.getByRole("button", { name: /not decided/ }).count(); n; n--) { await page.getByRole("button", { name: /not decided/ }).first().click(); await page.getByRole("button", { name: "Leave it out" }).click(); await expect(page.getByRole("button", { name: /not decided/ })).toHaveCount(n - 1); }
   await page.locator(".crumb a").click();
 
   // Rent, approval, the paper, and the locked copy.
@@ -132,13 +134,13 @@ test("a photo that can't be read gives a warning before the statement is sent", 
   await page.locator(".crumb a").click();
   await page.getByText("Add rent, cleaning, a bill or other damage").click();
   const more = page.locator("section[aria-labelledby=ch] > .adder");
-  await more.getByLabel("What it is for").fill("Cleaning the wall"); await more.getByRole("textbox", { name: "Amount, in dollars", exact: true }).fill("40");
+  await more.getByLabel("What is it?").selectOption({ label: "Cleaning" }); await more.getByLabel("It is more than normal wear").check(); await more.getByLabel("What it is for").fill("Cleaning the wall"); await more.getByRole("textbox", { name: "Amount, in dollars", exact: true }).fill("40");
   await more.getByRole("button", { name: "Add this charge" }).click();
   await expect(page.getByRole("heading", { name: "Cleaning the wall" })).toBeVisible();
   const id = page.url().split("/").at(-1)!, spot = (await page.locator(".spots a").first().getAttribute("href"))!.split("/").at(-1)!;
   // The form for a charge written by hand has no spot, so this one is set the way the spot page does it.
   const c = (await (await page.request.get(`/api/moveouts/${id}`)).json()).charges[0];
-  expect((await page.request.patch(`/api/charges/${c.id}`, { headers: { origin: new URL(page.url()).origin }, data: { kind: c.kind, spotId: spot, room: "Living room", what: c.what, costCents: c.cost_cents } })).status()).toBe(200);
+  expect((await page.request.patch(`/api/charges/${c.id}`, { headers: { origin: new URL(page.url()).origin }, data: { kind: c.kind, spotId: spot, room: "Living room", what: c.what, costCents: c.cost_cents, beyond: true } })).status()).toBe(200);
   await page.reload();
   await page.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByLabel("How you sent it")).toBeVisible();
@@ -154,6 +156,8 @@ test("a photo that can't be read gives a warning before the statement is sent", 
   await page.waitForURL("**/spots/**");
   await page.getByLabel(/move-in photo/i).first().setInputFiles(pic("corner-in"));
   await expect.poll(async () => (await (await page.request.get(`/api/moveouts/${id}`)).json()).spots[0].before_file).not.toBe(file);
+  // The page loads itself again after the save.
+  await expect(page.locator(`img[src$="${file}"]`)).toHaveCount(0); await page.waitForLoadState("networkidle");
   await page.goto(`/app/moveouts/${id}`);
   await expect(page.getByText("can't be shown in the statement")).toHaveCount(0);
 });
@@ -218,6 +222,41 @@ test("a charge follows each kind and each choice", async ({ page }) => {
   await expect(page.locator(".charges > li")).toContainText("30 of 60 months of use were left");
 });
 
+test("what isn't settled is asked about, and what is late stays marked", async ({ page }) => {
+  test.setTimeout(240_000); await signUp(page); const shot = (n: string) => page.screenshot({ path: `test-results/fair-${n}-${page.viewportSize()!.width}.png`, fullPage: true }), due = page.locator(".due-now"), save = async () => { await page.getByRole("button", { name: "Add this move-out" }).click(); await page.waitForURL(/\/moveouts\/[0-9a-f-]{36}$/); };
+  // Montana: two possible days, the earlier one first.
+  await addHome(page, "Montana"); await expect(due).toContainText("10 days from the day"); await expect(due).toContainText("only if you keep something"); await save();
+  await expect(page.getByText("Two deadlines are possible.")).toBeVisible();
+  // A wrong year in the end of the lease.
+  await addHome(page, "Iowa"); await page.getByLabel("Lease or tenancy ended").fill(day(360)); await expect(page.getByText("Is a year or a month wrong?")).toBeVisible(); await expect(due).toContainText("25 days left"); await checkPage(page); await shot("dates"); await save();
+  await expect(page.getByText("1 thing to settle first.")).toBeVisible(); await expect(page.locator(".count.big")).toContainText("25");
+  await page.getByRole("link", { name: "Change the details" }).click(); await page.getByLabel("I looked again, and these dates are right").check(); await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByLabel("How you sent it")).toBeVisible(); await expect(page.getByText("Two deadlines are possible.")).toBeVisible();
+  // Pennsylvania after two years, and Maryland with a year that isn't in the table.
+  await addHome(page); await page.getByLabel("Day it was paid").fill(day(-1500)); await expect(page.getByText("You held this deposit for more than two years")).toBeVisible(); await checkPage(page); await save(); await expect(page.getByText("You held this deposit for more than two years")).toBeVisible();
+  await addHome(page, "Maryland"); for (const [name, n] of [["Lease or tenancy ended", 200], ["Keys back, home empty", 200], ["Day they gave it", 200]] as const) await page.getByLabel(name).fill(day(n));
+  await page.getByLabel(/^1-year Treasury rate for 2\d{3}/).first().fill("3.5"); await checkPage(page); await shot("rate");
+  // Late: the list says so before and after sending, and email isn't what Arizona names.
+  await addHome(page, "Arizona"); for (const name of ["Lease or tenancy ended", "Keys back, home empty", "Day they gave it", "Tenant asked for the deposit"]) await page.getByLabel(name).fill(day(-45)); await expect(due).toContainText("late"); await page.getByLabel("Address of the rental").fill("x".repeat(200)); await save();
+  await expect(page.getByLabel("How you sent it")).toBeVisible(); await page.goto("/app"); await expect(page.getByText("Late. Read the notes before you send it")).toBeVisible(); await expect(page.getByText("Ready to send")).toHaveCount(0); await checkPage(page); await shot("list");
+  await page.getByRole("link", { name: "xxxx" }).click(); await page.getByLabel("How you sent it").selectOption({ label: "Email" }); await expect(page.getByText("Arizona wants first class mail")).toBeVisible();
+  await page.getByLabel("Day you sent it").fill(day(-40)); await expect(page.getByLabel(/It really went out on/)).toBeVisible(); await checkPage(page); await shot("send"); await page.getByLabel("Day you sent it").fill(day(0)); await page.getByRole("button", { name: "Mark as sent" }).click();
+  await expect(page.locator(".stamp")).toContainText("days late"); await checkPage(page); await page.goto("/app"); await expect(page.locator(".done .flag")).toContainText("days late"); await checkPage(page);
+});
+
+test("a refused receipt doesn't leave a charge behind, and a spot can be settled by eye", async ({ page }) => {
+  await signUp(page); await addHome(page); await page.getByRole("button", { name: "Add this move-out" }).click();
+  await page.getByLabel("Room", { exact: true }).first().fill("Living room"); await page.getByLabel("Spot, such as").fill("Wall by the lamp"); await page.getByLabel("Move-out photo").setInputFiles(pic("corner-out")); await page.getByRole("button", { name: "Add this spot" }).click(); await page.waitForURL("**/spots/**");
+  await page.locator(".crumb a").click(); await expect(page.getByText("Nobody has decided on this spot.")).toBeVisible(); await expect(page.getByText("1 thing to settle first.")).toBeVisible();
+  await page.getByText("Add rent, cleaning, a bill or other damage").click(); const more = page.locator("section[aria-labelledby=ch] > .adder");
+  await more.getByLabel("What is it?").selectOption({ label: "Something else" }); await more.getByLabel("It is more than normal wear").check(); await more.getByLabel("What it is for").fill("Two keys not given back"); await more.getByRole("textbox", { name: "Amount, in dollars", exact: true }).fill("30");
+  const id = page.url().split("/").at(-1)!, count = async () => (await (await page.request.get(`/api/moveouts/${id}`)).json()).charges.length;
+  await more.getByLabel("Receipt or quote").setInputFiles({ name: "r.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf") }); await more.getByRole("button", { name: "Add this charge" }).click(); await expect(more.getByRole("alert")).toContainText("can't read that kind of file"); await expect.poll(count).toBe(0);
+  await more.getByLabel("Receipt or quote").setInputFiles(pic("desk-in")); await more.getByRole("button", { name: "Add this charge" }).click(); await expect(page.getByRole("heading", { name: "Two keys not given back" })).toBeVisible(); expect(await count()).toBe(1); await page.getByRole("button", { name: "Approve" }).click();
+  await page.goto(await page.locator(".spots a").first().getAttribute("href").then((x) => x!)); await page.getByRole("button", { name: "I looked, and nothing is new" }).click(); await expect(page.getByText("Saved. You found nothing new here.")).toBeVisible(); await checkPage(page);
+  await page.goto("/app"); await expect(page.getByText("Ready to send")).toBeVisible();
+});
+
 test("a member can correct a reopened statement, and only an owner can delete it", async ({ page, browser }) => {
   await signUp(page); await addHome(page);
   await page.getByRole("button", { name: "Add this move-out" }).click();
@@ -225,7 +264,7 @@ test("a member can correct a reopened statement, and only an owner can delete it
   const id = page.url().split("/").at(-1)!, headers = { origin: new URL(page.url()).origin }, guest = newEmail("guest");
   const post = async (url: string, data: object, method = "post") => { const r = await page.request.fetch(url, { method, headers, data }); expect([url, r.status()]).toEqual([url, 200]); return r.json(); };
   const { spot } = await post(`/api/moveouts/${id}/spots`, { room: "Living room", name: "Wall by the lamp" });
-  const { charge } = await post(`/api/moveouts/${id}/charges`, { kind: "cleaning", room: "Living room", what: "Cleaning the wall", costCents: 4000, spotId: spot.id });
+  const { charge } = await post(`/api/moveouts/${id}/charges`, { kind: "cleaning", room: "Living room", what: "Cleaning the wall", costCents: 4000, spotId: spot.id, beyond: true });
   await post(`/api/charges/${charge.id}`, { approved: true }, "put");
   await post(`/api/moveouts/${id}/send`, { on: day(-1), how: "first" });
   await page.goto("/app/settings"); await page.getByLabel("Email of the person to invite").fill(guest);

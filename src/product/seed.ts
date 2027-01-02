@@ -27,7 +27,7 @@ export async function seedSample({ id, data }: { id: string; data: Scoped }) {
   const charge = (m: string, g: Partial<NewCharge>) => addCharge(ws, m, NewCharge.parse({ kind: "damage", ...g })).id;
 
   // 1. In the middle: one charge approved, one waiting, one spot still to compare.
-  const maple = home({ home: "12 Example Maple Street, Sampleton", tenant: "Jordan Sample", mailTo: "88 Example Road, Sampleton, PA", ended: ago(18), left: ago(17), addressOn: ago(17), depositCents: 145_000, paidOn: ago(18 + 730) }).id;
+  const maple = home({ home: "12 Example Maple Street, Sampleton", tenant: "Jordan Sample", mailTo: "88 Example Road, Sampleton, PA", ended: ago(18), left: ago(17), addressOn: ago(17), depositCents: 145_000, paidOn: ago(18 + 580) }).id;
   const corner = await spot(maple, "Living room", "Wall by the lamp", "corner", [{ x: 0.638, y: 0.183, w: 0.113, h: 0.167, said: "charged" }, { x: 0.775, y: 0.533, w: 0.1, h: 0.05, said: "same" }]);
   const floor = await spot(maple, "Living room", "Floor by the window", "floor", null);
   const wall = await spot(maple, "Living room", "Wall over the chair", "sofa", null);
@@ -41,17 +41,18 @@ export async function seedSample({ id, data }: { id: string; data: Scoped }) {
   const study = await spot(birch, "Study", "Back wall", "desk", [{ x: 0.3, y: 0.33, w: 0.12, h: 0.13, said: "charged" }]);
   const patch = charge(birch, { spotId: study, room: "Study", what: "Hole in the back wall. Patched and painted.", verdict: "damage", costCents: 7_500 });
   await setReceipt(ws, patch, receipt("Wall patch, $75.00")); approve(ws, patch, true);
-  const cleaned = charge(birch, { kind: "cleaning", room: "Study", what: "Carpet cleaned by a contractor", costCents: 5_400 });
+  const cleaned = charge(birch, { kind: "cleaning", room: "Study", what: "Carpet cleaned by a contractor", costCents: 5_400, beyond: true });
   approve(ws, cleaned, true);
   approve(ws, charge(birch, { kind: "utility", what: "Water bill to the last day", costCents: 4_120 }), true);
-  markSent(ws, birch, ago(12), "certified");
+  markSent(ws, birch, ago(12), "certified", true, ago(12));
   const answers: Answers = { [patch]: { say: "agree", note: "" }, [cleaned]: { say: "dispute", note: "I cleaned the carpet myself the day before I left. I have photos." } };
   data.update("moveout", birch, { answers: JSON.stringify(answers), answered_at: `${ago(9)}T15:00:00.000Z` });
 
   // 3. Minnesota: interest, a replacement reduced by age, ready to send.
   const cedar = home({ home: "9 Example Cedar Way, Sampleton", tenant: "Casey Placeholder", mailTo: "31 Example Street, Sampleton, MN", state: "MN", ended: ago(15), left: ago(15), addressOn: ago(14), depositCents: 160_000, paidOn: ago(15 + 900) }).id;
   const carpet = await spot(cedar, "Living room", "Floor by the window", "floor", null);
-  approve(ws, charge(cedar, { spotId: carpet, room: "Living room", what: "Floor boards scratched through. Section replaced.", verdict: "damage", costCents: 48_000, work: "replace", lifeMonths: 120, ageMonths: 78 }), true);
+  const boards = charge(cedar, { spotId: carpet, room: "Living room", what: "Floor boards scratched through. Section replaced.", verdict: "damage", costCents: 48_000, work: "replace", lifeMonths: 120, ageMonths: 78 });
+  await setReceipt(ws, boards, receipt("New floor section, $480.00")); approve(ws, boards, true);
   approve(ws, charge(cedar, { kind: "rent", what: "Rent for the last 5 days", costCents: 21_500 }), true);
 
   // 4. Montana: nothing kept, so it is due in ten days.
@@ -60,7 +61,7 @@ export async function seedSample({ id, data }: { id: string; data: Scoped }) {
 
   // 5. Last quarter, finished.
   const oak = home({ home: "3 Example Oak Place, Sampleton", tenant: "Avery Testcase", mailTo: "17 Example Court, Sampleton, PA", ended: ago(110), left: ago(110), addressOn: ago(110), depositCents: 110_000, paidOn: ago(110 + 700) }).id;
-  approve(ws, charge(oak, { kind: "cleaning", what: "Oven and refrigerator cleaned by a contractor", costCents: 12_000 }), true);
-  markSent(ws, oak, ago(96), "first");
+  approve(ws, charge(oak, { kind: "cleaning", what: "Oven and refrigerator cleaned by a contractor", costCents: 12_000, beyond: true }), true);
+  markSent(ws, oak, ago(96), "first", true, ago(96));
   db().prepare("update moveout set created_at = ? where id = ?").run(`${ago(110)}T12:00:00.000Z`, oak);
 }

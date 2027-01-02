@@ -14,12 +14,13 @@ import { scoped } from "@/server/scoped";
 import { Browser, join, pdf, type Person, signUp, upload } from "./helpers";
 import { addCharge, addMoveout, addSpot, charge, jpg, moveout, sent, share } from "./made";
 
-const send = (p: Person, m: string, how = "first", on = "2026-12-05") => p.post(`/api/moveouts/${m}/send`, { on, how });
+const send = (p: Person, m: string, how = "first", on = "2026-12-05") => p.post(`/api/moveouts/${m}/send`, { on, how, sure: true });
 const pages = async (p: Person, m: string) => { const r = await p.get(`/api/moveouts/${m}/statement`); expect(r.headers.get("content-type")).toBe("application/pdf"); return (await PDFDocument.load(await r.arrayBuffer())).getPageCount(); };
 
 test.each(Object.keys(states) as StateId[])("%s: from photos to a sent statement", async (state) => {
   const p = await signUp(), m = await addMoveout(p, { state }), s = await addSpot(p, m);
-  await addCharge(p, m, { spotId: s });
+  const c = await addCharge(p, m, { spotId: s }, state !== "MD");
+  if (state === "MD") { await p.ok("POST", `/api/charges/${c}/receipt`, upload("r.pdf", pdf)); await p.ok("PUT", `/api/charges/${c}`, { approved: true }); }
   expect(await pages(p, m)).toBeGreaterThan(0);
   expect((await send(p, m)).status).toBe(200);
   const w = await p.ok("GET", `/api/moveouts/${m}`);
@@ -54,7 +55,7 @@ test.each(product.uploads.types)("a receipt as %s", async (type) => {
 
 test("a sent statement is locked and keeps its numbers, and can be reopened", async () => {
   const p = await signUp(), { m, s, c } = await sent(p);
-  for (const [method, url, body] of [["PATCH", `/api/moveouts/${m}`, moveout()], ["POST", `/api/moveouts/${m}/charges`, charge()], ["PATCH", `/api/charges/${c}`, charge()], ["DELETE", `/api/charges/${c}`, undefined], ["DELETE", `/api/spots/${s}`, undefined], ["PATCH", `/api/spots/${s}`, { name: "x" }], ["POST", `/api/moveouts/${m}/send`, { on: "2026-12-05", how: "first" }]] as const)
+  for (const [method, url, body] of [["PATCH", `/api/moveouts/${m}`, moveout()], ["POST", `/api/moveouts/${m}/charges`, charge()], ["PATCH", `/api/charges/${c}`, charge()], ["DELETE", `/api/charges/${c}`, undefined], ["DELETE", `/api/spots/${s}`, undefined], ["PATCH", `/api/spots/${s}`, { name: "x" }], ["POST", `/api/moveouts/${m}/send`, { on: "2026-12-05", how: "first", sure: true }]] as const)
     expect([url, (await p.call(method, url, body)).status]).toEqual([url, 409]);
   await p.ok("DELETE", `/api/moveouts/${m}/send`);
   await p.ok("PATCH", `/api/charges/${c}`, charge({ spotId: s, costCents: 5000 }));
@@ -176,7 +177,7 @@ async function words(p: Person, m: string) {
 }
 test.each(["gone", "damaged", "cut short"])("a saved photo that is %s is named in the statement, never called missing", async (how) => {
   const p = await signUp(), m = await addMoveout(p), s = await addSpot(p, m, false);
-  for (const [side, name] of [["before", "hall in.jpg"], ["after", "hall out.jpg"]] as const) { const f = upload(name, jpg()); f.set("side", side); await p.ok("POST", `/api/spots/${s}/photo`, f); }
+  for (const [side, name] of [["before", "hall in.jpg"], ["after", "hall out.jpg"]] as const) { const f = upload(name, jpg(side === "before" ? "corner-in" : "corner-out")); f.set("side", side); await p.ok("POST", `/api/spots/${s}/photo`, f); }
   await addCharge(p, m, { spotId: s });
   const lost = async () => (await unshown({ id: p.ws }, whole({ id: p.ws, data: scoped(p.ws) }, m))).map((x) => [x.side, x.file]), hurt = (id: string) => { const f = getFile(p.ws, id); if (how === "gone") rmSync(f.path); else writeFileSync(f.path, how === "damaged" ? Buffer.alloc(f.bytes, 7) : jpg().subarray(0, 5000)); };
   expect(await lost()).toEqual([]);
