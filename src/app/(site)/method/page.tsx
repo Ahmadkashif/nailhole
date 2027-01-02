@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { irs, lives } from "@/engine/data/states";
+import { treasury } from "@/engine/data/treasury";
 import { cite } from "@/product/words";
 export const metadata: Metadata = { title: "How we work it out", description: "The photo check and how it was tested, the sums behind each charge, and where the rules come from." };
 export default function Page() {
@@ -11,5 +12,5 @@ export default function Page() {
     <h2>Wear and damage</h2><p>A photo can&apos;t say why something changed. That is why you choose: damage, normal wear, or there before. Wear and old marks are always charged at nothing.</p>
     <h2>Replacements</h2><p>Cost, times the months of use left, divided by the item&apos;s usual life, rounded down to the cent. A $900 carpet with 18 of 60 months left comes to $270. A repair, such as patching a hole, is charged at its cost.</p>
     <ul className="lives">{lives.map((l) => <li key={l.id}>{l.name}<b>{l.months / 12} years</b><small>{l.from === "irs" ? "IRS" : "Our figure"}</small></li>)}</ul><p className="quiet"><a href={irs.url}>{cite(irs)}</a>. That table is for tax, not for deposits, and a court can use other figures. You can change any of them.</p>
-    <h2>Deadlines and interest</h2><p>Each state&apos;s day count, starting day and interest come from its own law, on <Link href="/states">the state page</Link>. Where a date could be read two ways, we show the earlier one. Minnesota&apos;s and Maryland&apos;s interest is added. Pennsylvania&apos;s, for deposits held over two years, isn&apos;t, and we say so.</p></div>;
+    <h2>Deadlines and interest</h2><p>Each state&apos;s day count, starting day and interest come from its own law, on <Link href="/states">the state page</Link>. Where a date could be read two ways, we show the earlier one. If the keys came back before the lease ended, the earlier day counts, and we show the later one beside it. Minnesota&apos;s and Maryland&apos;s interest is added. Maryland&apos;s uses the <a href={treasury.url}>1-year Treasury rate</a> of the first business day of each year, or 1.5% if that is higher. We take the rate of the year in which each month began. When a year&apos;s rate isn&apos;t in our table yet, you type it. Three kinds of interest depend on things we can&apos;t know, so we ask you for the amount before a statement can go out: Pennsylvania deposits held over two years, Iowa deposits held over five, and Maryland leases from before 2015.</p></div>;
 }

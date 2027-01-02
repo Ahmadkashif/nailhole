@@ -44,7 +44,7 @@ Copy `.env.example` to `.env`. Everything is optional on your own computer. In p
 
 ## How it works
 
-- `src/engine/` has no framework code. `data/states.ts` holds the nine rules, each with its link and date. `statement.ts` works out deadlines, interest, charges and the refund. `compare.ts` lines two photos up and finds changes.
+- `src/engine/` has no framework code. `data/states.ts` holds the nine rules, each with its link and date, and `data/treasury.ts` the yearly rates for Maryland. `wording.ts` finds words in a charge that don't fit its kind. `statement.ts` works out deadlines, interest, charges and the refund. `compare.ts` lines two photos up and finds changes.
 - `src/client/compare.worker.ts` runs the comparison in the browser, so comparing doesn't send photos anywhere. Saved photos are kept on the server for the statement.
 - `src/product/` stores move-outs, photos and charges, and makes the PDF.
 - `src/server/` is the account and workspace code.
@@ -78,7 +78,8 @@ To run it again, download the ICL-NUIM `traj1n` office frames, then `python3 tes
 - No lawyer has reviewed the rules yet.
 - Only carpet, appliances and furniture have a published useful life (an IRS tax table). The other lives are our own figures, marked as such.
 - It doesn't suggest repair prices, mail anything or pay anything.
-- Pennsylvania's interest on deposits held over two years is not worked out. The app says so.
+- Interest it can't work out: Pennsylvania deposits held over two years, Iowa deposits held over five, and Maryland leases from before 2015. The app asks for the amount, and the statement can't go out without it.
+- Maryland's yearly Treasury rates are in `src/engine/data/treasury.ts`, up to 2026. Add a line each January. Until then the app asks the person for the rate of the new year.
 
 See `docs/PRODUCT.md`, `docs/MARKET.md`, `STATUS.md`, `DATA_LICENSES.md` and `brand/BRAND.md`.
 

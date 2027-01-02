@@ -18,7 +18,7 @@ const drawn = async (p: Person, url: string) => {
   return (await PDFDocument.load(await r.arrayBuffer())).context.enumerateIndirectObjects().map(([, o]) => o).filter((o) => o instanceof PDFRawStream).map((o) => Buffer.from((o as PDFRawStream).contents).toString("base64"));
 };
 const old = (p: Person, m: string) => versionsOf({ data: scoped(p.ws) }, m);
-const send = (p: Person, m: string, on: string) => p.ok("POST", `/api/moveouts/${m}/send`, { on, how: "certified" });
+const send = (p: Person, m: string, on: string) => p.ok("POST", `/api/moveouts/${m}/send`, { on, how: "certified", sure: true });
 const reopen = (p: Person, m: string) => p.ok("DELETE", `/api/moveouts/${m}/send`);
 const replace = async (p: Person, s: string, name: string) => { const f = upload(`${name}.jpg`, jpg(name)); f.set("side", "after"); await p.ok("POST", `/api/spots/${s}/photo`, f); };
 const receipt = async (p: Person, c: string, name: string) => (await p.ok("POST", `/api/charges/${c}/receipt`, upload(name, `${pdf}\n%${name}`))).charge.receipt_file as string;

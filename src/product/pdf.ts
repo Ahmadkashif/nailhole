@@ -1,8 +1,8 @@
 // The itemised statement as a PDF, with each charge's photos side by side.
 import { PDFDocument, type PDFFont, type PDFImage, rgb, StandardFonts } from "pdf-lib";
 import { states } from "../engine/data/states.ts";
+import { months } from "../engine/dates.ts";
 import { interest } from "../engine/statement.ts";
-import { today } from "../server/zone.ts";
 import { ruleOf } from "./moveouts.ts";
 import { cannotShow, picture } from "./pictures.ts";
 import { HOW, KIND, type Sent } from "./types.ts";
@@ -16,6 +16,9 @@ export function plain(font: PDFFont, text: string): string {
     return "?";
   }).join("");
 }
+
+/** How the interest was put in statements sent before it was kept with them: one rate for all months. */
+const oldHow = ({ tenancy: t, on }: Pick<Sent, "tenancy"> & { on?: string }) => (t.state === "MN" ? interest(t, on ?? t.left).how : `${Math.max(1.5, (t as { ratePercent?: number | null }).ratePercent ?? 0)}% a year for ${t.paid ? months(t.paid, t.ended) : 0} months`);
 
 export async function statementPdf(ws: { id: string }, s: Omit<Sent, "on" | "how"> & Partial<Pick<Sent, "on" | "how">>): Promise<Uint8Array<ArrayBuffer>> {
   const pdf = await PDFDocument.create(), normal = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold), r = states[s.tenancy.state], st = s.statement;
@@ -41,8 +44,7 @@ export async function statementPdf(ws: { id: string }, s: Omit<Sent, "on" | "how
   for (const [a, b] of [["From", s.from], ["To", [s.tenant, s.mailTo].filter(Boolean).join(", ")], ["Home", `${s.home}, ${r.name}`], ["Tenancy ended", niceDate(s.tenancy.ended)], ["Home given back", niceDate(s.tenancy.left)]] as const) { room(20); page.drawText(a, { x: M, y: y - 11, size: 10.5, font: bold, color: soft }); text(b, { x: M + 110 }); }
   rule();
   sum("Deposit held", st.depositCents);
-  const i = interest(s.tenancy, s.on ?? today(ws));
-  if (st.interestCents) sum(`Interest, ${i?.percent ?? ""}% a year for ${i?.months ?? ""} months`, st.interestCents);
+  if (st.interestCents) { const how = st.interestHow ?? oldHow(s); sum(how.length < 50 ? `Interest, ${how}` : "Interest", st.interestCents); if (how.length >= 50) text(how, { size: 9.5, c: soft }); }
   sum("Charges below", 0 - st.lines.reduce((n, l) => n + l.cents, 0));
   y -= 2; sum(st.owedCents ? "Still owed by tenant" : "Refund to tenant", st.owedCents || st.refundCents, bold, 14);
   rule();
@@ -52,7 +54,7 @@ export async function statementPdf(ws: { id: string }, s: Omit<Sent, "on" | "how
     const c = l.charge, p = s.photos[c.id]; room(p?.after || p?.before ? 230 : 60);
     const top = y; text(`${KIND[c.kind]}${c.where ? `, ${c.where}` : ""}`, { font: bold, gap: 1, width: 380 });
     const v = money(l.cents); page.drawText(v, { x: W - M - bold.widthOfTextAtSize(v, 11), y: top - 11, size: 11, font: bold, color: ink });
-    text(c.what, { gap: 1 }); text(`Work cost ${money(c.costCents)}. ${l.how}.${c.receipts ? " Receipt or quote on file." : ""}`, { size: 9.5, c: soft });
+    text(c.what, { gap: 1 }); text(`Work cost ${money(c.costCents)}. ${l.how}.${c.receipts ? (s.tenancy.state === "MD" ? " Receipt or estimate enclosed." : " Receipt or quote on file.") : ""}`, { size: 9.5, c: soft });
     const wide = (W - 2 * M - 12) / 2, pics: ({ name: string; im: PDFImage } | { name: string; rows: string[] })[] = [];
     // "No photo" is only true when none was saved. One that can't be read is named, so the landlord can open the original.
     if (p?.before || p?.after) for (const [name, none, id] of [["Move-in", "No move-in photo", p.before], ["Move-out", "No move-out photo", p.after]] as const) {
